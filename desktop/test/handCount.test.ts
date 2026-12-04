@@ -44,11 +44,11 @@ test("a new file gets one row per counted image", () => {
 test("an existing file keeps its other columns, rows and hand counts", () => {
   const existing = "image,hand_sperm,rc5_total_sperm\nTS1_803.tif,12,9\nother.tif,9,8\n";
   assert.equal(
-    setCount(existing, "TS1_803.tif", NAMES, 41),
+    setCount(existing, "TS1_803.tif", NAMES, 11),
     "image,hand_sperm,rc5_total_sperm,hand_count\nTS1_803.tif,12,9,11\nother.tif,9,8\n",
   );
   assert.equal(
-    setCount(setCount(existing, "TS1_803.tif", NAMES, 41), "TS1_803.tif", NAMES, null),
+    setCount(setCount(existing, "TS1_803.tif", NAMES, 11), "TS1_803.tif", NAMES, null),
     "image,hand_sperm,rc5_total_sperm,hand_count\nTS1_803.tif,12,9,\nother.tif,9,8\n",
   );
 });
