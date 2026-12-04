@@ -143,6 +143,18 @@ fn stain_args(stain: &str) -> Result<Vec<String>, String> {
     }
 }
 
+/// `--stain` and, for grayscale images, `--method` for the CLI.
+fn count_args(stain: &str, method: &str) -> Result<Vec<String>, String> {
+    let mut args = stain_args(stain)?;
+    if stain == "grayscale" {
+        if !["auto", "standard", "traced"].contains(&method) {
+            return Err(format!("Unknown method: {method}"));
+        }
+        args.extend(["--method".to_string(), method.to_string()]);
+    }
+    Ok(args)
+}
+
 /// Let the window load images (previews, overlays) from this folder only.
 fn allow_images_from(app: &AppHandle, folder: &Path) -> Result<(), String> {
     app.asset_protocol_scope()
@@ -213,10 +225,11 @@ async fn count_sperm(
     inputs: Vec<String>,
     output_root: String,
     stain: String,
+    method: String,
     on_event: Channel<Value>,
 ) -> Result<(), String> {
     let mut args = input_args(&inputs)?;
-    args.extend(stain_args(&stain)?);
+    args.extend(count_args(&stain, &method)?);
     let output = PathBuf::from(&output_root);
     if !output.is_absolute() {
         return Err("The results folder must be an absolute path.".to_string());
@@ -413,6 +426,16 @@ mod tests {
         assert_eq!(stain_args("silver").unwrap(), vec!["--stain", "silver"]);
         assert!(stain_args("--overwrite").is_err());
         assert!(stain_args("").is_err());
+    }
+
+    #[test]
+    fn count_args_pass_the_method_for_grayscale_only() {
+        assert_eq!(
+            count_args("grayscale", "auto").unwrap(),
+            vec!["--stain", "grayscale", "--method", "auto"]
+        );
+        assert_eq!(count_args("silver", "auto").unwrap(), vec!["--stain", "silver"]);
+        assert!(count_args("grayscale", "--overwrite").is_err());
     }
 
     #[test]

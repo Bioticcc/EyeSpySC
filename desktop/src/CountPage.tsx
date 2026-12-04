@@ -10,6 +10,7 @@ import {
   previewImages,
   type CliEvent,
 } from "./native";
+import { MethodChoice } from "./MethodChoice";
 import {
   baseName,
   batchStats,
@@ -21,6 +22,7 @@ import {
   parentPath,
   STAINS,
   type ImageSummary,
+  type Method,
   type Stain,
 } from "./stats";
 import { message, plural } from "./text";
@@ -64,6 +66,9 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
   const [outputRoot, setOutputRoot] = useState("");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState("");
+  const [method, setMethod] = useState<Method>("auto");
+  /** The method of the results on screen. */
+  const [countedWith, setCountedWith] = useState<Method>("auto");
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const updateItem = (index: number, change: Partial<Item>) => {
@@ -148,10 +153,12 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
     setOutputRoot(root);
     setError("");
     setProgress({ done: 0, total: items.length });
+    setItems((previous) => previous.map((entry) => ({ ...entry, overlay: undefined, summary: undefined })));
+    setCountedWith(method);
     setPhase("counting");
     let counted = 0;
     try {
-      await countSperm(selection.inputs, root, stain, (event: CliEvent) => {
+      await countSperm(selection.inputs, root, stain, method, (event: CliEvent) => {
         if (event.event !== "image" || !event.summary || !event.overlay) return;
         const index = event.index - 1;
         counted += 1;
@@ -208,7 +215,8 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
   const summaries = useMemo(() => items.flatMap((entry) => (entry.summary ? [entry.summary] : [])), [items]);
   const stats = useMemo(() => batchStats(summaries.map((summary) => summary.total_sperm)), [summaries]);
   const table = useMemo(() => countTable(summaries, stain), [summaries, stain]);
-  const colorKey = colorKeyFor(stain);
+  const colorKey = colorKeyFor(stain, item?.summary?.method);
+  const tracedImages = summaries.filter((summary) => summary.method === "traced").length;
 
   const title =
     phase === "empty"
@@ -395,6 +403,11 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                     {outputRoot || `${resultsParent}/${selection?.base ?? ""}${info.folderTag} (date and time)`}
                   </div>
                 </section>
+                {stain === "grayscale" && (
+                  <section>
+                    <MethodChoice method={method} disabled={busy} onChange={setMethod} />
+                  </section>
+                )}
                 <section>
                   <button className="button primary large count-button" type="button" disabled={busy || !resultsParent || items.length === 0} onClick={() => void count()}>
                     {phase === "counting" ? "Counting…" : "Count sperm"}
@@ -429,8 +442,17 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                       <div className="kv"><span>Head-less</span><b>{item.summary.headless}</b></div>
                       <div className="kv kv-gap"><span>Total heads</span><b>{item.summary.total_heads}</b></div>
                       <div className="kv"><span>Total tails</span><b>{item.summary.total_tails}</b></div>
-                      {info.barelyVisible && (
+                      {item.summary.method === "traced" && (
+                        <div className="kv"><span>Leaves the frame, not in total</span><b>{item.summary.edge_tails}</b></div>
+                      )}
+                      {info.barelyVisible && item.summary.barely_visible !== null && (
                         <div className="kv"><span>Barely visible, not in total</span><b>{item.summary.barely_visible}</b></div>
+                      )}
+                      {item.summary.method && (
+                        <div className="kv kv-gap">
+                          <span>Counted with</span>
+                          <b>{item.summary.method === "traced" ? "Tail tracing" : "Standard method"}</b>
+                        </div>
                       )}
                       <p className="versus">{compareToMean(item.summary.total_sperm, stats.mean)}</p>
                     </>
@@ -465,6 +487,25 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                         ))}
                       </tbody>
                     </table>
+                    {tracedImages > 0 && (
+                      <p className="run-status">
+                        Tail tracing counted {tracedImages} of {plural(stats.images, "image")}. Its testis
+                        counts are provisional: they have not been checked against hand counts.
+                      </p>
+                    )}
+                  </section>
+                )}
+                {stain === "grayscale" && (
+                  <section>
+                    <MethodChoice method={method} disabled={busy} onChange={setMethod} />
+                    <button className="button secondary small count-again" type="button" disabled={method === countedWith} onClick={() => void count()}>
+                      Count again
+                    </button>
+                    <p className="run-status">
+                      {method === countedWith
+                        ? "Change the setting to count again."
+                        : "Saves to a new folder. These results are kept."}
+                    </p>
                   </section>
                 )}
                 <section>

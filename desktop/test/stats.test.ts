@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  AUTO_MIN_HEADS,
   baseName,
   batchStats,
   COLOR_KEY,
@@ -11,6 +12,7 @@ import {
   countTable,
   folderTimestamp,
   formatNumber,
+  METHOD_CHOICES,
   parentPath,
   STAINS,
 } from "../src/stats.ts";
@@ -88,4 +90,30 @@ test("stains match the CLI's --stain choices and magnifications", () => {
   assert.equal(STAINS.grayscale.objective, "20x");
   assert.equal(STAINS.silver.objective, "40x");
   assert.equal(STAINS.grayscale.folderTag, "");
+});
+
+test("tail tracing settings match the CLI", () => {
+  const read = (file: string) => readFileSync(new URL(`../../backend/src/eyespysc/${file}`, import.meta.url), "utf8");
+  const methods = read("sperm_count.py").match(/^METHODS = \(([^)]*)\)$/m);
+  assert.ok(methods, "METHODS is missing from sperm_count.py");
+  assert.deepEqual(
+    METHOD_CHOICES.map(({ method }) => method).sort(),
+    [...methods[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]).sort(),
+  );
+  const tracing = read("tail_tracing.py");
+  assert.match(tracing, new RegExp(`^AUTO_MIN_HEADS = ${AUTO_MIN_HEADS}$`, "m"));
+  const key = colorKeyFor("grayscale", "traced");
+  const edge = key.find(({ constant }) => constant === "EDGE_COLOR");
+  assert.ok(edge && tracing.includes(`EDGE_COLOR = (${edge.rgb.join(", ")})`));
+  assert.ok(!key.some(({ constant }) => constant === "BARELY_VISIBLE_COLOR"));
+});
+
+test("barely visible covers only the images that measured it", () => {
+  const standard = { total_sperm: 5, intact: 4, tailless: 0, headless: 1, total_heads: 4, total_tails: 5, barely_visible: 3, overlap_clusters: 0 };
+  const traced = { ...standard, barely_visible: null };
+  const row = (summaries: (typeof standard | typeof traced)[]) =>
+    countTable(summaries).find(({ key }) => key === "barely_visible")?.stats;
+  assert.equal(row([standard, traced])?.images, 1);
+  assert.equal(row([standard, traced])?.total, 3);
+  assert.equal(row([traced]), undefined);
 });

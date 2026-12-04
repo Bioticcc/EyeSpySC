@@ -275,8 +275,8 @@ on three images, not by the hand counts: 192 combinations were tried, and one th
 straightness cut is the value 95% of caput tails with a head pass.
 
 **Result.** 8.2% average error on the 7 images (8.8% without the one used for settings),
-with a total almost equal to the hand count. Testis is not solved: on two marked testis images it found 12 of 31
-heads, with 14 false ones. The 100-image baseline is unchanged for the standard method.
+with a total almost equal to the hand count. Testis is not solved: on two marked testis
+images it found 12 of 31 heads, with 14 false ones. The 100-image baseline is unchanged for the standard method.
 
 **Hand count page.** The user asked for a simple click-to-count tool that runs on a Mac.
 It is a page of EyeSpySC rather than a separate app: the Mac packaging is the same work
@@ -295,3 +295,18 @@ a change whose automatic save failed. Before this, the status line still said "S
 after a failed save.
 
 Tail tracing stays command line only. The app's grayscale page uses the standard method.
+
+## 2026-12-04: v0.1.0-rc.7, automatic tail tracing
+
+The user had meant tail tracing to be the main change in rc.6, but it was left on the command
+line only. It cannot simply be always on. On the 12 review images, whose halos are weak, it
+found no heads at all, and its error outside the reference range was 17.1% against 11.4% for
+the standard method.
+
+The number of heads tracing finds separates the two kinds of image: 0 or 1 on each of 93
+weak-halo 20x images, at least 10 on each of 89 bright-halo ones. So `--method auto` traces
+first, and uses the standard method below 5 heads. Both groups were known when the limit was
+chosen, so a third kind of image could still land on the wrong side. The app shows the method
+used for each image, and the user can force either one and count again.
+
+One batch can now mix methods, so a count that a method does not measure is empty, not 0.

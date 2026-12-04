@@ -62,7 +62,7 @@ BARELY_VISIBLE_COLOR = (240, 220, 60)
 HEAD_COLOR = (255, 40, 40)
 
 STAINS = ("grayscale", "silver")
-METHODS = ("standard", "traced")
+METHODS = ("auto", "standard", "traced")
 
 COUNT_COLUMNS = (
     "total_sperm",
@@ -1439,12 +1439,15 @@ def write_outputs(
         "overlap_clusters": sum(1 for i in result["instances"] if i.kind == "overlap_cluster"),
         "magnification": result["magnification"],
     }
-    if traced:
-        summary["method"] = "traced"
-        summary["edge_tails"] = result["edge_tails"]
     if result.get("stain") == "silver":
         summary["stain"] = "silver"
     else:
+        # One batch can mix methods, so every grayscale row has the same columns.
+        # Empty means the method does not measure it.
+        summary["method"] = "traced" if traced else "standard"
+        summary["edge_tails"] = result["edge_tails"] if traced else None
+        if traced:
+            summary["barely_visible"] = None
         summary["noise_sigma"] = round(result["masks"]["noise"], 3)
         summary["ridge_low"] = round(result["masks"]["ridge_low"], 3)
         summary["ridge_high"] = round(result["masks"]["ridge_high"], 3)
@@ -1474,10 +1477,15 @@ def write_crops(image: NDArray[Any], result: dict[str, Any], crops_dir: Path) ->
 
 
 def batch_stats_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Total, mean, median, and range across images, one row per count column."""
+    """Total, mean, median, and range across images, one row per count column.
+
+    Covers the images that measured the column, and leaves it out if none did.
+    """
     stats = []
     for column in COUNT_COLUMNS:
-        values = [row[column] for row in rows]
+        values = [row[column] for row in rows if row[column] is not None]
+        if not values:
+            continue
         stats.append(
             {
                 "count": column,
@@ -1564,9 +1572,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--method",
         choices=METHODS,
-        default="standard",
-        help="Grayscale only. standard: count each connected mass (default). traced: follow "
-        "each tail through crossings, for crowded images with bright halos. Experimental.",
+        default="auto",
+        help="Grayscale only. traced: follow each tail through crossings, for crowded images "
+        "whose heads have bright halos. standard: count each connected mass. auto: traced, or "
+        "standard for an image where tracing finds almost no heads (default).",
     )
     parser.add_argument(
         "--magnification",
@@ -1645,14 +1654,17 @@ def main() -> None:
         raise SystemExit("--stain silver supports 40x images only; leave out --magnification.")
     if silver and args.magnification_from_filename:
         raise SystemExit("--magnification-from-filename applies to grayscale images only.")
-    traced = args.method == "traced"
-    if silver and traced:
-        raise SystemExit("--method traced applies to grayscale images only.")
+    if silver and args.method != "auto":
+        raise SystemExit("--method applies to grayscale images only.")
     if silver:
         # Imported here: silver_stain builds on this module.
         from .silver_stain import analyze_silver, draw_scale_for
-    if traced:
-        from .tail_tracing import analyze_traced
+    else:
+        from .tail_tracing import analyze_auto, analyze_traced
+
+        analyze = {"auto": analyze_auto, "standard": analyze_image, "traced": analyze_traced}[
+            args.method
+        ]
     output_root = args.output_root
     if output_root.exists():
         if not args.overwrite:
@@ -1701,7 +1713,6 @@ def main() -> None:
             magnification = args.magnification or REFERENCE_MAGNIFICATION
             if args.magnification_from_filename:
                 magnification = magnification_from_name(image_path.name) or magnification
-            analyze = analyze_traced if traced else analyze_image
             result = analyze(image, settings_for_magnification(magnification))
         summary = write_outputs(image_path, image, result, out_dir, minimal=args.minimal)
         rows.append(summary)
@@ -1717,12 +1728,16 @@ def main() -> None:
                 }
             )
         else:
-            faint = "" if silver else f"; {summary['barely_visible']} barely visible"
+            extra = ""
+            if summary.get("method") == "traced":
+                extra = f"; {summary['edge_tails']} tails leave the frame; tail tracing"
+            elif not silver:
+                extra = f"; {summary['barely_visible']} barely visible; standard method"
             print(
                 f"{name}: {summary['total_sperm']} sperm "
                 f"({summary['intact']} intact, {summary['tailless']} tail-less, "
                 f"{summary['headless']} head-less; "
-                f"{summary['total_heads']} heads, {summary['total_tails']} tails{faint})"
+                f"{summary['total_heads']} heads, {summary['total_tails']} tails{extra})"
             )
 
     if args.preview_only:

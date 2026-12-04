@@ -38,9 +38,9 @@ validation status. Read it before changing behavior.
 - `backend/src/eyespysc/scp_helpers.py`: 4 functions copied unchanged from SCP
   (the header records the source commit). Do not edit them without recording
   the change. mypy strict is relaxed for this module only, to keep it verbatim.
-- `backend/src/eyespysc/tail_tracing.py`: `--method traced`, opt-in, for crowded images
-  with bright halos. The desktop app does not use it. The standard method must not change
-  when this does.
+- `backend/src/eyespysc/tail_tracing.py`: for crowded images with bright halos. `--method auto`
+  (default in the CLI and the app) traces, then uses the standard method if tracing finds
+  fewer than `AUTO_MIN_HEADS`. The standard method must not change when tracing does.
 - `desktop/src/HandCountPage.tsx` and `handCount.ts`: click-to-count page. It re-reads the
   user's CSV before every save and must keep all other columns and rows.
 - `backend/tests/test_sperm_count.py`: synthetic-image tests (no lab data).
@@ -62,12 +62,14 @@ make desktop-dev        # run the GUI from source
 
 Regression baseline (the 100 images from before `CD1_TS_CPS_20261202/` was added, standard
 method): the full test-image batch below must give a `summary.csv`
-identical to `outputs/runFull_2026-11-04/summary.csv` (100 images) unless the
-change is meant to alter counts.
+with the same counts as `outputs/runFull_2026-11-04/summary.csv` (100 images) unless the
+change is meant to alter counts. Since rc.7 the file also has `method` and `edge_tails`
+columns. The default `--method auto` must give the same counts there too, all "standard",
+and all "traced" on `CD1_TS_CPS_20261202/`.
 
 ```bash
 backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
-  --minimal --magnification-from-filename
+  --minimal --magnification-from-filename --method standard
 ```
 
 ## Invariants
@@ -109,10 +111,12 @@ input images.
 - **v0.1.0-rc.6** adds the Hand count page, the silver-stain pipeline, tail tracing and the
   first Mac builds. It also has the head and midpiece changes from `c0d3f30`, so its
   standard counts differ from rc.5.
-- **Tail tracing** (`--method traced`) is command line only: 8.2% on
+- **v0.1.0-rc.7** makes tail tracing the automatic default, as the user meant for rc.6, with
+  an Automatic / On / Off setting, a tooltip, and Count again on the Grayscale page.
+- **Tail tracing** has 8.2% average error on
   those 7 images. Testis images are unchecked and look unreliable. Results for both versions:
   `outputs/Sing_outputs/` (`statistics.txt`, `sperm_count_updated.csv`). "rc-6" there
-  means `--method traced`, not what the rc.6 app counts.
+  means `--method traced`, which the app only uses from rc.7 on.
 - **Hand count page.** The CSV logic is tested. The page has not been clicked through in a
   running app, and no person has used the Mac version yet.
 - **Next:** hand counts for TS images, scored by position against `_points.csv`; then testis

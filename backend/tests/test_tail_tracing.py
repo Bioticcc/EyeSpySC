@@ -1,3 +1,4 @@
+import csv
 import sys
 import tempfile
 import unittest
@@ -115,6 +116,36 @@ class TracedCommandTests(unittest.TestCase):
             self.assertIn("traced", summary[1])
             for name in ("original", "overlay", "candidate_pixels"):
                 self.assertTrue((root / "out" / "a" / f"{name}.png").is_file())
+
+    def test_automatic_uses_the_standard_method_when_tracing_finds_few_heads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "in").mkdir()
+            crowded, rng = blank(2)
+            for y in (100, 220, 340):
+                draw_sperm(crowded, (120, y), 25)
+                draw_sperm(crowded, (760, y), 155)
+            Image.fromarray(finish(crowded, rng)).save(root / "in" / "crowded.png")
+            sparse, rng = blank(1)
+            draw_sperm(sparse, (150, 300), 10)
+            Image.fromarray(finish(sparse, rng)).save(root / "in" / "sparse.png")
+            self.run_main("--input", root / "in", "--output-root", root / "out", "--minimal")
+            with (root / "out" / "summary.csv").open(newline="") as handle:
+                rows = {Path(row["image"]).stem: row for row in csv.DictReader(handle)}
+            self.assertEqual(rows["crowded"]["method"], "traced")
+            self.assertEqual(rows["crowded"]["total_sperm"], "6")
+            self.assertEqual(rows["crowded"]["barely_visible"], "")
+            self.assertEqual(rows["sparse"]["method"], "standard")
+            self.assertEqual(rows["sparse"]["edge_tails"], "")
+            with (root / "out" / "batch_stats.csv").open(newline="") as handle:
+                stats = {row["count"]: row for row in csv.DictReader(handle)}
+            self.assertEqual(stats["barely_visible"]["total"], rows["sparse"]["barely_visible"])
+
+    def test_automatic_never_traces_other_magnifications(self):
+        with mock.patch.object(tt, "analyze_traced") as traced:
+            img, rng = blank(7)
+            tt.analyze_auto(finish(img, rng), sc.settings_for_magnification(40))
+        traced.assert_not_called()
 
     def test_tracing_is_refused_for_silver_stain(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):

@@ -6,7 +6,8 @@ tail through its crossings, pairing the pieces that bend least, then gives each 
 most one head.
 
 It is made for images whose sperm heads have a bright halo. Images with weak halos (the
-lab's 2023-2024 sets) show it almost no heads, so it is opt-in: `eyespysc --method traced`.
+lab's 2023-2024 sets) show it almost no heads. `analyze_auto`, the default, notices that and
+uses the standard method for them.
 """
 
 from __future__ import annotations
@@ -21,10 +22,12 @@ from numpy.typing import NDArray
 from .sperm_count import (
     HEAD_COLOR,
     HEADLESS_COLOR,
+    REFERENCE_MAGNIFICATION,
     TAILLESS_COLOR,
     HeadCandidate,
     Settings,
     SpermInstance,
+    analyze_image,
     as_rgb,
     build_masks,
     count_totals,
@@ -35,6 +38,11 @@ from .sperm_count import (
     scale_factor,
     skeletonize,
 )
+
+# Fewer heads than this means the halos are too weak for tracing, or the image is nearly
+# empty. Tracing found 0 or 1 heads on each of the lab's 93 weak-halo 20x images, and 10 or
+# more on each of 89 bright-halo ones. desktop/src/stats.ts repeats this number.
+AUTO_MIN_HEADS = 5
 
 # Each traced tail that has a head gets its own color, so crossings can be checked by eye.
 TAIL_COLORS = (
@@ -549,6 +557,20 @@ def analyze_traced(
         "method": "traced",
         "settings": settings,
     }
+
+
+def analyze_auto(gray: NDArray[np.uint8], settings: Settings | None = None) -> dict[str, Any]:
+    """Tail tracing, or the standard method if tracing finds almost no heads.
+
+    An image with few sperm also goes to the standard method, which handles those well.
+    Tracing is tuned for 20x only, so other magnifications always use the standard method.
+    """
+    settings = settings or Settings()
+    if settings.magnification == REFERENCE_MAGNIFICATION:
+        result = analyze_traced(gray, settings)
+        if result["counts"]["total_heads"] >= AUTO_MIN_HEADS:
+            return result
+    return analyze_image(gray, settings)
 
 
 def render_traced_overlay(image: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:

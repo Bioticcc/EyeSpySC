@@ -11,9 +11,9 @@ git remote -v && gh auth status && ssh -T git@github.com
 
 # 1. Test
 ./scripts/check.sh
-# Regression: must equal outputs/runFull_2026-11-04/summary.csv unless counts are meant to change
+# Regression: counts must equal outputs/runFull_2026-11-04/summary.csv unless meant to change
 backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
-  --minimal --magnification-from-filename
+  --minimal --magnification-from-filename --method standard
 
 # Optional local packaging dry run (needs backend[packaging], Node 22, Rust 1.98)
 scripts/build-linux-sidecars.sh

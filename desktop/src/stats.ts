@@ -9,9 +9,26 @@ export type ImageSummary = {
   headless: number;
   total_heads: number;
   total_tails: number;
-  barely_visible: number;
+  /** Null if the method does not measure it. */
+  barely_visible: number | null;
   overlap_clusters: number;
+  /** Grayscale only: how this image was counted. */
+  method?: "standard" | "traced";
+  /** Tail tracing only: head-less tails that leave the frame. Not in the total. */
+  edge_tails?: number | null;
 };
+
+/** Tail tracing on the grayscale page, matching `eyespysc --method`. */
+export type Method = "auto" | "traced" | "standard";
+
+export const METHOD_CHOICES: { method: Method; label: string }[] = [
+  { method: "auto", label: "Automatic" },
+  { method: "traced", label: "On" },
+  { method: "standard", label: "Off" },
+];
+
+/** Automatic uses the standard method below this. Same as AUTO_MIN_HEADS in tail_tracing.py. */
+export const AUTO_MIN_HEADS = 5;
 
 /** The two counting pipelines, matching `eyespysc --stain`. */
 export type Stain = "grayscale" | "silver";
@@ -89,8 +106,16 @@ export function batchStats(counts: number[]): BatchStats | null {
   return { images: n, total, mean: total / n, median, min: sorted[0], max: sorted[n - 1] };
 }
 
-/** The overlay's color key for one pipeline. */
-export function colorKeyFor(stain: Stain) {
+/** Tail tracing draws its overlay differently. These colors are in tail_tracing.py. */
+const TRACED_KEY: typeof COLOR_KEY = [
+  { label: "Intact (each its own color)", constant: "TAIL_COLORS", rgb: [0, 220, 90] },
+  ...COLOR_KEY.filter(({ constant }) => ["TAILLESS_COLOR", "HEADLESS_COLOR", "HEAD_COLOR"].includes(constant)),
+  { label: "Leaves the frame, not counted", constant: "EDGE_COLOR", rgb: [150, 150, 150] },
+];
+
+/** The overlay's color key for one image. */
+export function colorKeyFor(stain: Stain, method?: ImageSummary["method"]) {
+  if (method === "traced") return TRACED_KEY;
   return COLOR_KEY.filter(({ constant }) => STAINS[stain].barelyVisible || constant !== "BARELY_VISIBLE_COLOR");
 }
 
@@ -98,7 +123,7 @@ export function colorKeyFor(stain: Stain) {
 export function countTable(summaries: ImageSummary[], stain: Stain = "grayscale") {
   const rows = COUNT_ROWS.filter(({ key }) => STAINS[stain].barelyVisible || key !== "barely_visible");
   return rows.flatMap(({ key, label }) => {
-    const stats = batchStats(summaries.map((summary) => summary[key]));
+    const stats = batchStats(summaries.flatMap((summary) => summary[key] ?? []));
     return stats ? [{ key, label, stats }] : [];
   });
 }

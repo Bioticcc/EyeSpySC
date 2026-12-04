@@ -34,7 +34,7 @@ fi
 
 rm -rf "${output}"
 mkdir -p "${output}"
-"${dev_python}" -m eyespysc --input "${input}" --output-root "${output}/zhang_suen_numpy" \
+"${dev_python}" -m eyespysc --method standard --input "${input}" --output-root "${output}/zhang_suen_numpy" \
   > "${output}/zhang_suen_numpy.log"
 "${contrib_venv}/bin/python" -I "${repository_root}/scripts/zheng_test/run_contrib.py" \
   --input "${input}" --output-root "${output}/ximgproc_contrib" \

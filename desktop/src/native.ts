@@ -3,7 +3,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
-import type { ImageSummary, Stain } from "./stats";
+import type { ImageSummary, Method, Stain } from "./stats";
 
 /** JSON lines printed by `eyespysc --json-progress`. */
 export type CliEvent =
@@ -101,12 +101,13 @@ export async function countSperm(
   inputs: string[],
   outputRoot: string,
   stain: Stain,
+  method: Method,
   onEvent: (event: CliEvent) => void,
 ) {
   requireDesktop("Counting");
   const channel = new Channel<CliEvent>();
   channel.onmessage = onEvent;
-  await invoke("count_sperm", { inputs, outputRoot, stain, onEvent: channel });
+  await invoke("count_sperm", { inputs, outputRoot, stain, method, onEvent: channel });
 }
 
 /** URL the window can load a PNG from. Rust allows only the preview and results folders. */

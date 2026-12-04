@@ -76,6 +76,17 @@ images and results when you switch between them.
    table with the total, mean, median, and range of each across the batch. A
    color key under the image explains the overlay.
 
+**Tail tracing** (grayscale page). This setting chooses how crowded images are counted:
+
+| Setting | What it does | Use it for |
+|---|---|---|
+| **Automatic** (default) | Tries [tail tracing](#tail-tracing-for-crowded-images-backendsrceyespysctail_tracingpy) on each image, and uses the standard method if tracing finds fewer than 5 heads | Most images |
+| **On** | Always traces | Crowded images where the heads have a bright halo |
+| **Off** | Always uses the standard method | Images with faint halos, where tracing misses most heads |
+
+The side panel and `summary.csv` say which method counted each image. To compare, change
+the setting after counting and press **Count again**: it saves to a new folder.
+
 **Hand count page.** Count sperm yourself, with no automatic counting:
 
 1. Choose a folder of images, then a CSV file: a new one, or one you already have. An
@@ -257,9 +268,12 @@ an accept/reject `reason`, so threshold tuning can be done from data.
 
 ## Tail tracing for crowded images (`backend/src/eyespysc/tail_tracing.py`)
 
-`--method traced` is a second way to count grayscale images. It is experimental, and is
-not used by the desktop app. It is for crowded images whose sperm have **bright halos**.
-Images with weak halos show it almost no heads: use the standard method for those.
+Tail tracing is a second way to count grayscale images, for crowded images whose sperm
+have **bright halos**. Images with weak halos show it almost no heads, so the default,
+`--method auto`, traces each 20x image and uses the standard method if it finds fewer than
+5 heads. That limit sits in a wide gap: tracing found 0 or 1 heads on each of 93 weak-halo
+images, and at least 10 on each of 89 bright-halo ones. No other image sets have been tried.
+An image with only a few sperm also gets the standard method, which handles those well.
 
 1. **False halo lines.** A thick tail's halo makes the ridge filter see a second line
    beside it. A ridge pixel that is not dark itself is dropped when a darker, stronger
@@ -277,8 +291,10 @@ Images with weak halos show it almost no heads: use the standard method for thos
 5. **Count.** The total-sperm rule is unchanged. A head-less tail that leaves the frame
    is reported (`edge_tails`) but not counted, because its head is probably outside.
 
-**Validation status.** On the 7 hand-counted caput images of a crowded set, the average error per image is 8.2%, against 43.5% for the standard method
-in v0.1.0-rc.5. One of the 7 was used to choose settings. Without it the error is 8.8%.
+**Validation status.** On the 7 hand-counted caput images of a crowded set, the average
+error per image is 8.2%, against 43.5% for the standard method in v0.1.0-rc.5. One of the 7
+was used to choose settings. Without it the error is 8.8%. On the 12 weak-halo review images
+tracing is worse than the standard method (17.1% against 11.4% outside the reference range).
 **Testis images have no reference counts.** By eye, debris there is often counted as
 tail-less heads and many real heads are missed. Totals are more reliable than the split
 into intact, tail-less, and head-less.
@@ -373,9 +389,8 @@ backend/.venv/bin/eyespysc --input inputsTest/EXAMPLE_testis_0007_TRANS.tif \
   [silver-stain pipeline](#silver-stain-pipeline-backendsrceyespyscsilver_stainpy).
   The default is `--stain grayscale`. The magnification options below apply to
   grayscale only; with `--stain silver` they are refused.
-- `--method traced` counts by
-  [tail tracing](#tail-tracing-for-crowded-images-backendsrceyespysctail_tracingpy).
-  The default is `--method standard`.
+- `--method auto` (default), `traced` or `standard` sets how grayscale images are counted.
+  See [tail tracing](#tail-tracing-for-crowded-images-backendsrceyespysctail_tracingpy).
 - `--magnification N` defaults to **20**, the lab standard. Leave it alone for
   normal use. Other values scale every length and area by N/20 and switch on
   an experimental relief-contrast mode from 40x up. Neither is validated, and
@@ -407,12 +422,14 @@ backend/.venv/bin/eyespysc --input inputsTest --output-root outputs/runFull \
 
 `<output-root>/summary.csv` holds one row per image: `total_sperm`, `intact`,
 `tailless`, `headless`, `total_heads`, `total_tails`, `barely_visible`,
-`overlap_clusters`, `magnification`, and noise and threshold values. Silver-stain
-runs have a `stain` column (`silver`) in place of the noise and threshold
+`overlap_clusters`, `magnification`, `method` (`traced` or `standard`), `edge_tails`, and
+noise and threshold values. `barely_visible` is empty for traced images and `edge_tails` is
+empty for standard ones, because those methods do not measure them. Silver-stain
+runs have a `stain` column (`silver`) in place of the method, noise and threshold
 values, and `barely_visible` is always 0.
 
 `<output-root>/batch_stats.csv` holds one row per count, with its total, mean,
-median, minimum, and maximum across the images. Each image's total sperm is
+median, minimum, and maximum across the images that measured it. Each image's total sperm is
 worked out on its own and then summed, so the batch total can differ from
 applying the rule to the batch's tail-less and head-less totals.
 
