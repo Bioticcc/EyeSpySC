@@ -87,20 +87,33 @@ images and results when you switch between them.
 The side panel and `summary.csv` say which method counted each image. To compare, change
 the setting after counting and press **Count again**: it saves to a new folder.
 
-**Hand count page.** Count sperm yourself, with no automatic counting:
+**Hand count page.** Count sperm and other cells yourself, with no automatic counting:
 
 1. Choose a folder of images, then a CSV file: a new one, or one you already have. An
-   existing file needs an `image` column. Counts go in its `hand_count` column (added
-   if missing), and its other columns and rows are kept.
-2. Click a sperm to count it. Click a point to remove it. Undo is Ctrl+Z (⌘Z on a Mac),
-   the arrow keys change image, and H or **Hidden** hides the points. **No sperm** saves
-   a 0.
-3. Every click is saved. **Save** writes everything you changed again, if you want to be
-   sure, and the line above it shows when the file was last saved. Point positions go in a second file beside the first,
-   `<name>_points.csv`, so you can stop and continue later.
+   existing file needs an `image` column. Its other columns and rows are kept.
+2. **Left-click** a sperm. **Right-click** a cell that is not a sperm (on a Mac trackpad,
+   click with two fingers, or hold Control and click). Click a point again with the same
+   button to remove it.
+3. If an image has none, press **No sperm** or **No cells** to save a 0. An empty count means
+   nobody has counted it.
+4. Every click is saved. **Save** writes everything you changed again, if you want to be
+   sure, and the line above it shows when the file was last saved.
 
-A count that was typed into the `hand_count` column has no points. Clicking is off on
-that image until you clear the count, so it is not replaced by accident.
+Undo is Ctrl+Z (⌘Z on a Mac), the arrow keys change image, and H or **Hidden** hides the
+points.
+
+| File | One row per | Columns the page writes |
+|---|---|---|
+| The CSV you chose, `<name>.csv` | image | `hand_count` (sperm), `hand_cells` (other cells) |
+| `<name>_points.csv`, made beside it | point | `image`, `number`, `x`, `y`, `type` (`sperm` or `cell`) |
+
+`x` and `y` are pixels of the original image, from its top-left corner. Keep the two files
+together, so you can stop and continue later. Files made before v0.1.0-rc.8 have no `type`:
+their points are sperm. Open files with cells in rc.8 or newer only, because older versions
+read every point as a sperm.
+
+A count that was typed into the CSV has no points. Clicking for that kind is off on that
+image until you clear the count, so it is not replaced by accident.
 
 Every run saves to a new folder, by default
 `~/EyeSpySC results/<folder name> <date time>/` ("Change…" picks another

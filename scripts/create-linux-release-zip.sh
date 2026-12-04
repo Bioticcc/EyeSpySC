@@ -98,8 +98,8 @@ if the ZIP is in ~/Downloads:
    \`\`\`
 
    Choose a folder or images, look through them, then press **Count sperm**.
-   Use the **Hand count** page to click each sperm yourself and save the
-   totals to a CSV file. **Silver stain** is for silver-stained 40x images.
+   Use the **Hand count** page to mark what you see and save the totals to a
+   CSV file: left-click sperm, right-click cells that are not sperm. **Silver stain** is for silver-stained 40x images.
    Accepted files: .tif, .tiff, .png, .jpg, .jpeg and .bmp, 8- or 16-bit
    grayscale (color is converted to gray).
    Results are saved under \`~/EyeSpySC results/\` and shown in the app.

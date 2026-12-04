@@ -310,3 +310,17 @@ chosen, so a third kind of image could still land on the wrong side. The app sho
 used for each image, and the user can force either one and count again.
 
 One batch can now mix methods, so a count that a method does not measure is empty, not 0.
+
+## 2026-12-04: v0.1.0-rc.8, marking other cells by hand
+
+The user wants to count cells that are not sperm too, first by hand, then with an algorithm
+checked against those marks. On the Hand count page a right click now marks a cell.
+
+- Sperm stay in `hand_count`, so files from rc.6 and rc.7 still work. Cells go in
+  `hand_cells`, and the points file has a new last column, `type`.
+- A click only removes a point of its own kind. A cell can then be marked right beside a
+  sperm without deleting it.
+- "No cells" saves a 0, because an image nobody checked must not look like one without cells.
+- Control-click on a Mac is a right click, and the left-click handler ignores it.
+- Undo now restores the counts as well as the points, so it also takes back "No sperm" and
+  clearing a typed count.

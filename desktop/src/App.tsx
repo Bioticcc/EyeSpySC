@@ -132,7 +132,7 @@ export default function App() {
                     <dt>Silver stain</dt>
                     <dd>Silver-stained 40x bright-field color images</dd>
                     <dt>Hand count</dt>
-                    <dd>Click each sperm yourself. Counts and points are saved to CSV files</dd>
+                    <dd>Left-click sperm, right-click other cells. Counts and points are saved to CSV files</dd>
                     <dt>Counting engine</dt>
                     <dd>The bundled <code>eyespysc</code> command, also usable in a terminal</dd>
                     <dt>License</dt>

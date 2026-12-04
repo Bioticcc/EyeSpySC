@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 
 import {
-  COUNT_COLUMN,
+  clearPoints,
+  clickMarks,
+  COUNT_COLUMNS,
+  isLocked,
+  KINDS,
   NEW_COUNT_FILE,
-  pointNear,
+  NO_MARKS,
+  numbered,
   pointsPath,
-  readCounts,
-  readPoints,
-  setCount,
+  readMarks,
   setPoints,
-  type Point,
+  writeMarks,
+  type Kind,
+  type Marks,
 } from "./handCount";
 import {
   ACCEPTED_TYPES_TEXT,
@@ -17,6 +22,7 @@ import {
   chooseFolder,
   chooseNewCsv,
   imageUrl,
+  IS_MAC,
   previewImages,
   readCsvFile,
   writeCsvFile,
@@ -24,23 +30,25 @@ import {
 import { baseName } from "./stats";
 import { message, plural } from "./text";
 
-type Change = { name: string; points: Point[]; count: number | null };
 type Item = { name: string; preview: string; thumb?: string; width: number; height: number };
 
 const ZOOMS = [1, 1.5, 2, 3, 4];
+const KIND_TEXT: Record<Kind, { button: string; what: string; plural: string }> = {
+  sperm: { button: "Left-click", what: "sperm", plural: "sperm" },
+  cell: { button: "Right-click", what: "non-sperm cell", plural: "cells" },
+};
 /** Clicking this close to a point, in screen pixels, removes it. */
 const REMOVE_REACH = 9;
 
-/** Count sperm by hand: click each one, and the CSV file keeps the total per image. */
+/** Count by hand: left-click sperm, right-click other cells. The CSV files keep both. */
 export function HandCountPage({ active }: { active: boolean }) {
   const [folder, setFolder] = useState("");
   const [csv, setCsv] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [current, setCurrent] = useState(0);
-  const [points, setPointsState] = useState<Map<string, Point[]>>(new Map());
-  const [counts, setCounts] = useState<Map<string, number>>(new Map());
-  const [history, setHistory] = useState<Map<string, Point[][]>>(new Map());
+  const [marks, setMarks] = useState<Map<string, Marks>>(new Map());
+  const [history, setHistory] = useState<Map<string, Marks[]>>(new Map());
   const [showPoints, setShowPoints] = useState(true);
   const [zoom, setZoom] = useState(0);
   const [saving, setSaving] = useState(0);
@@ -55,10 +63,7 @@ export function HandCountPage({ active }: { active: boolean }) {
   const names = useMemo(() => items.map((item) => item.name), [items]);
   const loading = progress !== null;
   const item = items[current] as Item | undefined;
-  const own = useMemo(() => (item ? (points.get(item.name) ?? []) : []), [item, points]);
-  const count = item ? counts.get(item.name) : undefined;
-  // A count typed into the file by hand has no points. It is never replaced by accident.
-  const countWithoutPoints = count !== undefined && count > 0 && own.length === 0;
+  const own = (item && marks.get(item.name)) ?? NO_MARKS;
   const ready = Boolean(csv && item && !loading);
 
   const pickFolder = async () => {
@@ -72,8 +77,7 @@ export function HandCountPage({ active }: { active: boolean }) {
       setItems([]);
       setCurrent(0);
       setZoom(0);
-      setPointsState(new Map());
-      setCounts(new Map());
+      setMarks(new Map());
       setHistory(new Map());
       setProgress({ done: 0, total: 0 });
       const loaded: Item[] = [];
@@ -103,18 +107,14 @@ export function HandCountPage({ active }: { active: boolean }) {
       if ((await readCsvFile(pointsPath(path))) !== null) await writeCsvFile(pointsPath(path), setPoints("", "", [], []));
     }
     const text = (await readCsvFile(path)) ?? "";
-    const savedCounts = readCounts(text, names);
-    const savedPoints = readPoints((await readCsvFile(pointsPath(path))) ?? "", names);
-    // If the count was edited elsewhere, the points no longer describe it.
-    for (const [name, list] of savedPoints) if (savedCounts.get(name) !== list.length) savedPoints.delete(name);
-    setCounts(savedCounts);
-    setPointsState(savedPoints);
+    const saved = readMarks(text, (await readCsvFile(pointsPath(path))) ?? "", names);
+    setMarks(saved);
     setHistory(new Map());
     setChanged(new Set());
     setSavedAt("");
     setSaveFailed(false);
     setCsv(path);
-    const firstOpen = names.findIndex((name) => !savedCounts.has(name));
+    const firstOpen = names.findIndex((name) => (saved.get(name) ?? NO_MARKS).counts.sperm === null);
     setCurrent(Math.max(firstOpen, 0));
   };
 
@@ -131,15 +131,16 @@ export function HandCountPage({ active }: { active: boolean }) {
 
   /** Saves run one after another. Each re-reads the files, so edits made elsewhere are kept. */
   const write = useCallback(
-    (changes: Change[], everything: boolean) => {
+    (changes: [string, Marks][], everything: boolean) => {
       setSaving((pending) => pending + 1);
       saves.current = saves.current
         .then(async () => {
           let pointText = (await readCsvFile(pointsPath(csv))) ?? "";
           let text = (await readCsvFile(csv)) ?? NEW_COUNT_FILE;
-          for (const entry of changes) {
-            pointText = setPoints(pointText, entry.name, names, entry.points);
-            text = setCount(text, entry.name, names, entry.count);
+          for (const [name, next] of changes) {
+            const files = writeMarks(text, pointText, name, names, next);
+            text = files.counts;
+            pointText = files.points;
           }
           await writeCsvFile(pointsPath(csv), pointText);
           await writeCsvFile(csv, text);
@@ -157,16 +158,10 @@ export function HandCountPage({ active }: { active: boolean }) {
   );
 
   const store = useCallback(
-    (name: string, next: Point[], nextCount: number | null) => {
-      setPointsState((previous) => new Map(previous).set(name, next));
-      setCounts((previous) => {
-        const copy = new Map(previous);
-        if (nextCount === null) copy.delete(name);
-        else copy.set(name, nextCount);
-        return copy;
-      });
+    (name: string, next: Marks) => {
+      setMarks((previous) => new Map(previous).set(name, next));
       setChanged((previous) => new Set(previous).add(name));
-      write([{ name, points: next, count: nextCount }], false);
+      write([[name, next]], false);
     },
     [write],
   );
@@ -174,33 +169,32 @@ export function HandCountPage({ active }: { active: boolean }) {
   /** The Save button: write every image changed since the file was opened. */
   const saveAll = () => {
     setError("");
-    write([...changed].map((name) => ({ name, points: points.get(name) ?? [], count: counts.get(name) ?? null })), true);
+    write([...changed].map((name) => [name, marks.get(name) ?? NO_MARKS]), true);
   };
 
-  const change = useCallback(
-    (next: Point[]) => {
-      if (!item) return;
-      setHistory((previous) => new Map(previous).set(item.name, [...(previous.get(item.name) ?? []), own]));
-      store(item.name, next, next.length || null);
-    },
-    [item, own, store],
-  );
+  const change = (next: Marks) => {
+    if (!item || next === own) return;
+    setHistory((previous) => new Map(previous).set(item.name, [...(previous.get(item.name) ?? []), own]));
+    store(item.name, next);
+  };
+
+  const setOwnCount = (kind: Kind, count: 0 | null) => change({ ...own, counts: { ...own.counts, [kind]: count } });
 
   const undo = useCallback(() => {
     const past = item ? (history.get(item.name) ?? []) : [];
     if (!item || past.length === 0) return;
-    const previous = past[past.length - 1];
     setHistory((all) => new Map(all).set(item.name, past.slice(0, -1)));
-    store(item.name, previous, previous.length || null);
+    store(item.name, past[past.length - 1]);
   }, [history, item, store]);
 
-  const click = (event: MouseEvent<HTMLDivElement>) => {
-    if (!ready || !item || !showPoints || countWithoutPoints) return;
+  const click = (event: MouseEvent<HTMLDivElement>, kind: Kind) => {
+    if (!ready || !item || !showPoints) return;
+    // Control-click is a right click on a Mac, and is handled as one.
+    if (kind === "sperm" && IS_MAC && event.ctrlKey) return;
     const box = event.currentTarget.getBoundingClientRect();
     const perPixel = item.width / box.width;
     const at = { x: (event.clientX - box.left) * perPixel, y: (event.clientY - box.top) * perPixel };
-    const hit = pointNear(own, at, REMOVE_REACH * perPixel);
-    change(hit >= 0 ? own.filter((_, index) => index !== hit) : [...own, at]);
+    change(clickMarks(own, kind, at, REMOVE_REACH * perPixel));
   };
 
   const go = useCallback(
@@ -251,15 +245,21 @@ export function HandCountPage({ active }: { active: boolean }) {
     else if (thumbBox.right > stripBox.right) strip.scrollLeft += thumbBox.right - stripBox.right;
   }, [current]);
 
-  const counted = names.filter((name) => counts.has(name)).length;
-  const total = names.reduce((sum, name) => sum + (counts.get(name) ?? 0), 0);
+  const totals = KINDS.map((kind) => {
+    const counts = names.flatMap((name) => marks.get(name)?.counts[kind] ?? []);
+    return { kind, images: counts.length, total: counts.reduce((sum, count) => sum + count, 0) };
+  });
+  const badge = (name: string) => {
+    const { sperm, cell } = (marks.get(name) ?? NO_MARKS).counts;
+    return { sperm, cell, text: sperm === null && cell === null ? "not counted" : `${sperm ?? "no count of"} sperm${cell === null ? "" : `, ${cell} cells`}` };
+  };
 
   return (
     <div className="page-stack count-page" hidden={!active}>
       <header className="page-header">
         <div>
           <p className="eyebrow">{folder ? baseName(folder) : "Hand count"}</p>
-          <h1>{csv ? `${counted} of ${plural(items.length, "image")} counted` : "Count sperm by hand"}</h1>
+          <h1>{csv ? `${totals[0].images} of ${plural(items.length, "image")} counted` : "Count by hand"}</h1>
         </div>
         {folder && (
           <div className="page-header-actions">
@@ -281,7 +281,10 @@ export function HandCountPage({ active }: { active: boolean }) {
       {!folder ? (
         <section className="dropzone">
           <strong>Choose a folder of images</strong>
-          <p>Then click each sperm to count it. The total for every image is saved to a CSV file as you go.</p>
+          <p>
+            Then left-click each sperm and right-click each cell that is not a sperm. The totals for
+            every image are saved to a CSV file as you go.
+          </p>
           <p className="accepted-types">Accepted files: {ACCEPTED_TYPES_TEXT}.</p>
           <div className="dropzone-actions">
             <button className="button primary" type="button" onClick={() => void pickFolder()}>
@@ -304,8 +307,8 @@ export function HandCountPage({ active }: { active: boolean }) {
               <strong>Where should the counts go?</strong>
               <p>
                 {plural(items.length, "image")} loaded. Use a CSV file you already have, or make a new one.
-                An existing file needs an <code>image</code> column. Counts go in its <code>{COUNT_COLUMN}</code>{" "}
-                column, and nothing else in it changes.
+                An existing file needs an <code>image</code> column. Sperm go in its <code>{COUNT_COLUMNS.sperm}</code>{" "}
+                column and other cells in <code>{COUNT_COLUMNS.cell}</code>. Nothing else in it changes.
               </p>
               <div className="dropzone-actions">
                 <button className="button primary" type="button" onClick={() => void pickCsv(true)}>
@@ -340,12 +343,14 @@ export function HandCountPage({ active }: { active: boolean }) {
                 <button type="button" aria-pressed={!showPoints} onClick={() => setShowPoints(false)}>Hidden</button>
               </div>
             </div>
-            <div className="hand-frame" ref={frameRef}>
+            {/* No browser menu here: a right click beside the image would offer to reload the app. */}
+            <div className="hand-frame" ref={frameRef} onContextMenu={(event) => event.preventDefault()}>
               {item && (
                 <div
-                  className={showPoints && !countWithoutPoints ? "hand-canvas" : "hand-canvas locked"}
+                  className={showPoints ? "hand-canvas" : "hand-canvas locked"}
                   style={{ width: `${ZOOMS[zoom] * 100}%`, aspectRatio: `${item.width} / ${item.height}` }}
-                  onClick={click}
+                  onClick={(event) => click(event, "sperm")}
+                  onContextMenu={(event) => click(event, "cell")}
                 >
                   <img
                     key={item.preview}
@@ -355,13 +360,13 @@ export function HandCountPage({ active }: { active: boolean }) {
                     onError={() => setError(`Could not show ${item.name}.`)}
                   />
                   {showPoints &&
-                    own.map((point, index) => (
+                    numbered(own.points).map((point) => (
                       <span
-                        key={`${point.x},${point.y}`}
-                        className="hand-point"
+                        key={`${point.kind},${point.x},${point.y}`}
+                        className={`hand-point ${point.kind}`}
                         style={{ left: `${(point.x / item.width) * 100}%`, top: `${(point.y / item.height) * 100}%` }}
                       >
-                        <b>{index + 1}</b>
+                        <b>{point.number}</b>
                       </span>
                     ))}
                 </div>
@@ -377,12 +382,17 @@ export function HandCountPage({ active }: { active: boolean }) {
                   type="button"
                   className="thumb"
                   aria-current={index === current}
-                  aria-label={counts.has(entry.name) ? `${entry.name}, ${counts.get(entry.name)} sperm` : `${entry.name}, not counted`}
-                  title={entry.name}
+                  aria-label={`${entry.name}, ${badge(entry.name).text}`}
+                  title={`${entry.name}, ${badge(entry.name).text}`}
                   onClick={() => setCurrent(index)}
                 >
                   {entry.thumb ? <img src={imageUrl(entry.thumb)} alt="" loading="lazy" /> : <span className="thumb-empty" />}
-                  {counts.has(entry.name) && <b>{counts.get(entry.name)}</b>}
+                  {marks.has(entry.name) && badge(entry.name).text !== "not counted" && (
+                    <b>
+                      {badge(entry.name).sperm ?? "–"}
+                      {badge(entry.name).cell !== null && <i> {badge(entry.name).cell}</i>}
+                    </b>
+                  )}
                 </button>
               ))}
             </div>
@@ -391,41 +401,53 @@ export function HandCountPage({ active }: { active: boolean }) {
           <aside className="side-panel">
             <section>
               <h2 className="side-heading">This image</h2>
-              <div className="big-count">
-                <strong>{count ?? "–"}</strong>
-                <span>{count === undefined ? "not counted yet" : "sperm"}</span>
-              </div>
-              {countWithoutPoints ? (
-                <>
-                  <p className="versus">This count is from the file and has no points. Clicking is off so it is not replaced by accident.</p>
-                  <button className="button secondary small hand-button" type="button" onClick={() => item && store(item.name, [], null)}>
+              {KINDS.map((kind) => (
+                <div key={kind} className="hand-tally">
+                  <i className={`hand-swatch ${kind}`} aria-hidden="true" />
+                  <span>
+                    <b>{KIND_TEXT[kind].button}</b>
+                    {KIND_TEXT[kind].what}
+                  </span>
+                  <strong title={own.counts[kind] === null ? "Not counted yet" : undefined}>{own.counts[kind] ?? "–"}</strong>
+                </div>
+              ))}
+              <p className="run-status">
+                {showPoints
+                  ? `Click a point again with the same button to remove it.${IS_MAC ? " On a trackpad, right-click with two fingers, or hold Control and click." : ""}`
+                  : "Show the points to keep counting."}
+              </p>
+              {KINDS.filter((kind) => isLocked(own, kind)).map((kind) => (
+                <div key={kind} className="versus">
+                  The {kind} count is from the file and has no points.{" "}
+                  {KIND_TEXT[kind].button} is off so it is not replaced by accident.{" "}
+                  <button className="text-button" type="button" onClick={() => setOwnCount(kind, null)}>
                     Clear it and count again
                   </button>
-                </>
-              ) : (
-                <>
-                  <p className="run-status">
-                    {showPoints ? "Click a sperm to count it. Click a point to remove it." : "Show the points to keep counting."}
-                  </p>
-                  <div className="hand-actions">
-                    <button className="button secondary small" type="button" disabled={!item || !history.get(item.name)?.length} onClick={undo}>
-                      Undo
-                    </button>
-                    <button className="button secondary small" type="button" disabled={own.length === 0} onClick={() => change([])}>
-                      Clear
-                    </button>
-                    <button className="button secondary small" type="button" disabled={own.length > 0 || count === 0} onClick={() => item && store(item.name, [], 0)}>
-                      No sperm
-                    </button>
-                  </div>
-                </>
-              )}
+                </div>
+              ))}
+              <div className="hand-actions">
+                <button className="button secondary small" type="button" disabled={!item || !history.get(item.name)?.length} onClick={undo}>
+                  Undo
+                </button>
+                <button className="button secondary small" type="button" disabled={own.points.length === 0} onClick={() => change(clearPoints(own))}>
+                  Clear
+                </button>
+                {KINDS.map((kind) => (
+                  <button key={kind} className="button secondary small" type="button" disabled={!ready || own.counts[kind] !== null} onClick={() => setOwnCount(kind, 0)}>
+                    No {KIND_TEXT[kind].plural}
+                  </button>
+                ))}
+              </div>
             </section>
             <section>
               <h2 className="side-heading">All images</h2>
-              <div className="kv"><span>Counted</span><b>{counted} of {items.length}</b></div>
-              <div className="kv"><span>Total sperm</span><b>{total}</b></div>
-              <div className="kv"><span>Mean per image</span><b>{counted ? (total / counted).toFixed(1) : "–"}</b></div>
+              {totals.map(({ kind, images, total }) => (
+                <div key={kind} className="hand-totals">
+                  <div className="kv"><span>Images with {KIND_TEXT[kind].plural} counted</span><b>{images} of {items.length}</b></div>
+                  <div className="kv"><span>Total {KIND_TEXT[kind].plural}</span><b>{total}</b></div>
+                  <div className="kv"><span>Mean per image</span><b>{images ? (total / images).toFixed(1) : "–"}</b></div>
+                </div>
+              ))}
             </section>
             <section>
               <p className="saved-note" role="status">

@@ -686,6 +686,66 @@
   text-align: center;
 }
 
+/* Cells differ from sperm in shape as well as color. */
+.hand-point.cell,
+.hand-swatch.cell {
+  border-radius: 1px;
+  background: #5ad1ff;
+}
+
+.hand-point.cell b,
+.thumb b i {
+  color: #5ad1ff;
+  font-style: normal;
+}
+
+.hand-swatch {
+  width: 12px;
+  height: 12px;
+  border: 1px solid #102b2b;
+}
+
+.hand-swatch.sperm {
+  border-radius: 50%;
+  background: #ffd23f;
+}
+
+.hand-tally {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.hand-tally + .hand-tally {
+  margin-top: 0.45rem;
+}
+
+.hand-tally span {
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.hand-tally span b {
+  display: block;
+  color: var(--ink);
+}
+
+.hand-tally strong {
+  color: var(--green-950);
+  font-family: Georgia, serif;
+  font-size: 2.2rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.hand-totals + .hand-totals {
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+
 .hand-actions {
   display: flex;
   flex-wrap: wrap;

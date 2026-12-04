@@ -69,7 +69,9 @@ the processor does not match, download the other Mac ZIP from the same page.
    Downloads, choose **Allow**. The app needs it to read your images and save
    your counts.
 
-**Hand count** lets you click each sperm and saves the totals to a CSV file.
+**Hand count** lets you mark what you see: left-click each sperm, and right-click
+each cell that is not a sperm (on a trackpad, click with two fingers, or hold
+Control and click). The totals are saved to a CSV file.
 **Grayscale** and **Silver stain** count automatically. Results from those are
 saved in the \`EyeSpySC results\` folder in your home folder.
 

@@ -42,7 +42,10 @@ validation status. Read it before changing behavior.
   (default in the CLI and the app) traces, then uses the standard method if tracing finds
   fewer than `AUTO_MIN_HEADS`. The standard method must not change when tracing does.
 - `desktop/src/HandCountPage.tsx` and `handCount.ts`: click-to-count page. It re-reads the
-  user's CSV before every save and must keep all other columns and rows.
+  user's CSV before every save and must keep all other columns and rows. Left click marks
+  sperm (`hand_count`), right click other cells (`hand_cells`). An empty count means not
+  counted, 0 means none. The points are meant as training and test data for later
+  algorithms, so never lose or reinterpret them, and keep older files readable.
 - `backend/tests/test_sperm_count.py`: synthetic-image tests (no lab data).
 - `desktop/`: the Tauri 2 + React GUI. It runs the `eyespysc` CLI once per
   job with `--json-progress` (and `--preview-only` for the slideshow) and
@@ -111,6 +114,9 @@ input images.
 - **v0.1.0-rc.6** adds the Hand count page, the silver-stain pipeline, tail tracing and the
   first Mac builds. It also has the head and midpiece changes from `c0d3f30`, so its
   standard counts differ from rc.5.
+- **v0.1.0-rc.8** adds non-sperm cells to the Hand count page (right click). The user wants
+  them to build and check an automatic cell counter. The final version should count every
+  sperm and every other cell in an image. No cell algorithm has been started.
 - **v0.1.0-rc.7** makes tail tracing the automatic default, as the user meant for rc.6, with
   an Automatic / On / Off setting, a tooltip, and Count again on the Grayscale page.
 - **Tail tracing** has 8.2% average error on
