@@ -8,8 +8,13 @@
 - Do not create a release tag until the exact intended commit has passed CI.
 - A failed tag stays tied to its commit. Never reuse, move, or delete it; fix
   the problem and cut the next rc.
-- Release readiness means the Debian package checks, the packaged smoke test,
-  the build-revision match, and the single-ZIP contract all pass.
+- **Every release covers Linux and Mac** (user, 2026-12-04), unless one of them has a
+  problem. `release.yml` builds Linux, Apple Silicon and Intel, and publishes nothing
+  unless all three pass. Leaving a platform out is the user's decision.
+- Release readiness means the Debian package and Mac app checks, the packaged smoke
+  tests, the build-revision match, and the one-ZIP-per-platform contract all pass.
+- Run the release workflow by hand on the commit before tagging it
+  (`docs/RELEASING.md`). It builds everything and publishes nothing.
 - Agents do not push tags or publish releases unless the user explicitly asks
   for that specific release.
 - Change versions only with `./scripts/update-release-version.sh vX.Y.Z`.
@@ -26,12 +31,18 @@ out of the SCP project as `ColorMask-SpermCount-CellCount` and moved here on
 2026-10-30. `README.md` documents the pipeline, outputs, limitations, and
 validation status. Read it before changing behavior.
 
-- Repo: `github.com/Bioticcc/EyeSpySC` (**private**). License: MIT, Yan Lab.
+- Repo: `github.com/Bioticcc/EyeSpySC` (**public**: check `git ls-files` for data
+  before pushing). License: MIT, Yan Lab.
 - `backend/src/eyespysc/sperm_count.py`: the whole pipeline and the
   `eyespysc` CLI (`main`).
 - `backend/src/eyespysc/scp_helpers.py`: 4 functions copied unchanged from SCP
   (the header records the source commit). Do not edit them without recording
   the change. mypy strict is relaxed for this module only, to keep it verbatim.
+- `backend/src/eyespysc/tail_tracing.py`: `--method traced`, opt-in, for crowded images
+  with bright halos. The desktop app does not use it. The standard method must not change
+  when this does.
+- `desktop/src/HandCountPage.tsx` and `handCount.ts`: click-to-count page. It re-reads the
+  user's CSV before every save and must keep all other columns and rows.
 - `backend/tests/test_sperm_count.py`: synthetic-image tests (no lab data).
 - `desktop/`: the Tauri 2 + React GUI. It runs the `eyespysc` CLI once per
   job with `--json-progress` (and `--preview-only` for the slideshow) and
@@ -49,7 +60,8 @@ make frontend-install   # desktop/node_modules
 make desktop-dev        # run the GUI from source
 ```
 
-Regression baseline: the full test-image batch below must give a `summary.csv`
+Regression baseline (the 100 images from before `CD1_TS_CPS_20261202/` was added, standard
+method): the full test-image batch below must give a `summary.csv`
 identical to `outputs/runFull_2026-11-04/summary.csv` (100 images) unless the
 change is meant to alter counts.
 
@@ -89,8 +101,73 @@ input images.
   `EyeSpySC_Testing-Environment/` (section 11 and Appendix A). Lab data stays
   in this folder, git-ignored.
 
-## Status (2026-11-02)
+## Status (2026-12-04, newest first)
 
+- **The supervisor-side test of rc.5 is in.** It failed on crowded images (43.5% average
+  error on 7 hand-counted caput images of `inputsTest/CD1_TS_CPS_20261202/`). All images
+  will be 20x; the user skips any that are not.
+- **v0.1.0-rc.6** adds the Hand count page, the silver-stain pipeline, tail tracing and the
+  first Mac builds. It also has the head and midpiece changes from `c0d3f30`, so its
+  standard counts differ from rc.5.
+- **Tail tracing** (`--method traced`) is command line only: 8.2% on
+  those 7 images. Testis images are unchecked and look unreliable. Results for both versions:
+  `outputs/Sing_outputs/` (`statistics.txt`, `sperm_count_updated.csv`). "rc-6" there
+  means `--method traced`, not what the rc.6 app counts.
+- **Hand count page.** The CSV logic is tested. The page has not been clicked through in a
+  running app, and no person has used the Mac version yet.
+- **Next:** hand counts for TS images, scored by position against `_points.csv`; then testis
+  heads (debris). `outputs/tester_overlap_2026-12-04/` has the prototype scripts.
+
+## Status (2026-11-04)
+
+- **Waiting on the supervisor, expected Friday 2026-11-06.** They are testing
+  **rc.5** and answering the open questions below, so their feedback describes rc.5,
+  not `main`. The user wants that reply before continuing: do not re-tune thresholds
+  or cut an rc until then unless the user asks.
+- **Code state.** Latest release: `v0.1.0-rc.5` (`46c836f`). `main` is ahead of it at
+  `c0d3f30` (CI passed, no tag): head width and waist checks, heads added at
+  midpieces, and the abnormal-sample note in the GUI. An rc.5 install has none of
+  these. The user chose not to cut an rc yet. See `docs/Dev_Diary.md`, 2026-11-02
+  and 2026-11-04, and README "Validation status".
+- **Results at `c0d3f30`.** Baseline `outputs/runFull_2026-11-04/`. Rule total against
+  the sheet's bounds: 228 (bounds 194–251), inside on 4 of 12 images, mean accuracy
+  88.6% (89.1% before the midpiece rule). Against the user's object-by-object review
+  of images 01, 04, 05, 06: heads missed 11 to 4 of 46, extra heads 3 to 4. That
+  review is in `outputs/Kyle_review_bundle/object_review_2026-11-04.csv`, numbered
+  as in the overlays of `outputs/runFull_2026-11-02b/`. It is non-expert and shaped
+  the rule. `outputs/Kyle_review_bundle/score_against_references.py` prints the
+  comparison.
+- **Target (user, 2026-11-04).** About 90% accuracy, not exact counts. Exactly what
+  90% measures is still undecided. The suggestion is at least 90% of images within
+  10% of an expert count (7 of 12 today).
+- **Open with the supervisor.**
+  1. Intact, tail-less, and head-less counts for `testis_0003`, `testis_0008`
+     (20231002), `M3O4_0003`, `testis_0007` (20231215), where both columns match, and
+     whether debris made anything too hard to judge.
+  2. Marks on copies of `M3O4_0003` and `testis_0007` showing what was counted.
+  3. Were abnormal-looking sperm in `M3O4_0003` left out?
+  4. Did the counts include very faint sperm, and do those join the total? The
+     rule is also still open: per image or per sample?
+- **Open with the user.** Three cauda overlays in `outputs/runFull_2026-11-04/`
+  (`cauda_0024`, `cauda_0034`, `cauda_0023`), because the midpiece rule raises cauda
+  21% with no reference counts. Also: move the legend off the image? It hides objects
+  in the top-left corner.
+- **Next work, once the replies arrive.**
+  1. Act on the cauda check: keep, narrow, or remove the midpiece rule.
+  2. Link faint tails to nearby heads, so a faint-tailed sperm counts as intact and
+     the rest as head-less. All barely visible objects are tails today.
+  3. Try the user's hook check on loose heads. 3 of the 9 they reviewed were debris.
+  4. Debris on a tail still counts as a head (for example head 5 on 04 #2). Removing
+     heads mid-tail has failed twice, because real heads with a tail across them
+     look the same. Do not retry that without a new signal.
+  5. Check the GUI by eye. Its recent changes have never been seen on screen.
+- **Possible feature: update button (not started, the user deferred it on
+  2026-11-04; do not start it unless they bring it back).** The plan is
+  `tauri-plugin-updater`, started only by the user, never automatic. It needs a signing
+  key, raw `.deb`, `.sig`, and `latest.json` release assets (changes the single-ZIP
+  contract in the release standard), an endpoint that also serves prereleases
+  (GitHub's `releases/latest` skips them), and About no longer saying "no network
+  access".
 - **Counting rule (supervisor, 2026-11-02).** Four categories: intact,
   tail-less, head-less, barely visible. Total sperm = intact + the larger of
   tail-less and head-less, per image. Barely visible tails are reported
@@ -102,18 +179,18 @@ input images.
   for tuning, not the provisional (non-expert) counts. Thresholds have not been
   tuned against it yet, and these 12 images should not be the only check: tuning
   needs a held-out set that includes cauda.
-- **Rerun the ZhengTest after re-tuning.** Once the reference counts arrive and
-  the algorithm is updated, run `scripts/zheng-test.sh` again (numpy
-  Zhang–Suen vs OpenCV-contrib thinning on the 12 review images). On
-  2026-10-30 counts were identical and one head moved; we kept the numpy
-  version. See `docs/Dev_Diary.md`.
+- **Rerun the ZhengTest after re-tuning.** After any further algorithm change, run
+  `scripts/zheng-test.sh` again (numpy Zhang–Suen vs OpenCV-contrib thinning on the
+  12 review images). On 2026-11-04 counts matched on 11 images, `M3O4_0003` gave one
+  more with contrib, and heads moved on two images; we kept the numpy version.
+  See `docs/Dev_Diary.md`.
 - **Release prep.** Following
   `/home/kyle/Desktop/Adam/SOFTWARE_RELEASE_STANDARD.md`, **Appendix A**.
   CLI-only releases `v0.1.0-rc.1` and `rc.2` are published by CI. `rc.2`
   passed the clean-machine install check on a fresh Ubuntu VM and WSL2
-  Ubuntu (2026-10-30). `v0.1.0-rc.3` adds the GUI. The user decided
-  (2026-10-30) that the GUI ships within 0.1.0, and that 0.1.0 is published
-  after they test rc.3 by hand.
+  Ubuntu (2026-10-30). `v0.1.0-rc.3` adds the GUI, `rc.4` fixes image loading, and
+  `rc.5` adds the four categories. The user decided (2026-10-30) that the GUI ships
+  within 0.1.0, and that 0.1.0 is published after they test the GUI by hand.
 - **GUI: implemented in rc.3, designed with the user.** User requirements
   (2026-10-30):
   1. Missus Tom house style (standard section 3) with the logo in the sidebar

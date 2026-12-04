@@ -13,8 +13,11 @@ fi
 case "${target}" in
   x86_64-unknown-linux-gnu)
     ;;
+  # PyInstaller cannot cross-compile: build each Mac target on a Mac of that kind.
+  aarch64-apple-darwin | x86_64-apple-darwin)
+    ;;
   *)
-    echo "Only the Linux target x86_64-unknown-linux-gnu is supported." >&2
+    echo "Unsupported target: ${target}" >&2
     exit 2
     ;;
 esac

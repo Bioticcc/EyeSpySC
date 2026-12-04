@@ -13,6 +13,41 @@ export type ImageSummary = {
   overlap_clusters: number;
 };
 
+/** The two counting pipelines, matching `eyespysc --stain`. */
+export type Stain = "grayscale" | "silver";
+
+export type StainInfo = {
+  /** Sidebar and page name. */
+  label: string;
+  /** What kind of image the page expects, shown at the top of the page. */
+  imaging: string;
+  objective: string;
+  accepted: string;
+  /** Only the grayscale pipeline reports barely visible tails. */
+  barelyVisible: boolean;
+  /** Added to the results folder name, so the two kinds are told apart. */
+  folderTag: string;
+};
+
+export const STAINS: Record<Stain, StainInfo> = {
+  grayscale: {
+    label: "Grayscale",
+    imaging: "Unstained, phase contrast",
+    objective: "20x",
+    accepted: "8- or 16-bit grayscale phase contrast; color images are converted to gray.",
+    barelyVisible: true,
+    folderTag: "",
+  },
+  silver: {
+    label: "Silver stain",
+    imaging: "Silver-stained, bright field, color",
+    objective: "40x",
+    accepted: "Color bright-field images of silver-stained sperm, such as 4800x3600 TIFFs.",
+    barelyVisible: false,
+    folderTag: " silver",
+  },
+};
+
 type CountKey = "total_sperm" | "intact" | "tailless" | "headless" | "total_heads" | "total_tails" | "barely_visible";
 
 export const COUNT_ROWS: { key: CountKey; label: string }[] = [
@@ -54,9 +89,15 @@ export function batchStats(counts: number[]): BatchStats | null {
   return { images: n, total, mean: total / n, median, min: sorted[0], max: sorted[n - 1] };
 }
 
-/** Batch stats for every count, in display order. */
-export function countTable(summaries: ImageSummary[]) {
-  return COUNT_ROWS.flatMap(({ key, label }) => {
+/** The overlay's color key for one pipeline. */
+export function colorKeyFor(stain: Stain) {
+  return COLOR_KEY.filter(({ constant }) => STAINS[stain].barelyVisible || constant !== "BARELY_VISIBLE_COLOR");
+}
+
+/** Batch stats for every count the pipeline reports, in display order. */
+export function countTable(summaries: ImageSummary[], stain: Stain = "grayscale") {
+  const rows = COUNT_ROWS.filter(({ key }) => STAINS[stain].barelyVisible || key !== "barely_visible");
+  return rows.flatMap(({ key, label }) => {
     const stats = batchStats(summaries.map((summary) => summary[key]));
     return stats ? [{ key, label, stats }] : [];
   });

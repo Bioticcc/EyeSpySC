@@ -8,6 +8,11 @@ offshoot of **Sperm Color Pixels (SCP)**
 produces (for example, `EXAMPLE_testis_0007_TRANS.tif`). It needs no change to
 the current imaging setup.
 
+A second pipeline counts **silver-stained 40x bright-field color images** (the
+Ward images SCP was built on): `eyespysc --stain silver`, or the **Silver
+stain** page of the desktop app. See
+[Silver-stain pipeline](#silver-stain-pipeline-backendsrceyespyscsilver_stainpy).
+
 Like SCP, it is fully deterministic image processing. There is no model
 training and no learned image recognition.
 
@@ -18,10 +23,23 @@ shows work still to do (see
 
 ## Install
 
-Releases are on the GitHub releases page as one ZIP per version,
-`EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip`. It holds the `.deb`,
-`SHA256SUMS`, and `installation.md`. Supported: Ubuntu 22.04+ and Debian 12+
-on x86_64, and Windows 10/11 through WSL2 Ubuntu. No Python is needed.
+Releases are on the GitHub releases page, with one ZIP per kind of computer. Each holds
+the installer, `SHA256SUMS`, and `installation.md`. No Python is needed.
+
+| Computer | ZIP |
+|---|---|
+| Ubuntu 22.04+, Debian 12+ (x86_64), or Windows 10/11 through WSL2 Ubuntu | `EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip` |
+| Mac with Apple Silicon (M1 or newer), macOS 14+ | `EyeSpySC_ver<version>_macOS_Apple-Silicon.zip` |
+| Mac with an Intel processor, macOS 14+ | `EyeSpySC_ver<version>_macOS_Intel.zip` |
+
+**Mac.** Open the `.dmg` and drag EyeSpySC onto Applications. The app is not registered
+with Apple, so the first time you open it, macOS blocks it: choose **Done**, then **Open
+Anyway** under System Settings → Privacy & Security. The command-line tool is
+`/Applications/EyeSpySC.app/Contents/MacOS/eyespysc`. The Mac version is new in
+v0.1.0-rc.6: it is built and started automatically on GitHub's Macs, but has not been
+used by a person yet.
+
+**Linux.**
 
 ```bash
 unzip EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip
@@ -29,7 +47,7 @@ sha256sum --check SHA256SUMS
 sudo apt install ./eyespysc_<version>_linux-x86_64.deb
 ```
 
-The package installs two things:
+The Linux package installs two things:
 
 - the **EyeSpySC desktop app**: open "EyeSpySC" from the applications menu, or
   run `eyespysc-desktop`;
@@ -42,21 +60,44 @@ WSLg. Keep images under the Linux filesystem (`~/...`): it is much faster than
 
 ## Desktop app
 
-1. **Choose folder…** or **Choose images…** (20x phase contrast; file types
-   under [Input requirements](#input-requirements)). The images open as a slideshow. Move through them with
+The sidebar has one page per kind of image: **Grayscale** (unstained 20x phase
+contrast) and **Silver stain** (silver-stained 40x bright field). The top of
+each page names its staining. The pages work the same way and keep their own
+images and results when you switch between them.
+
+1. **Choose folder…** or **Choose images…** (file types under
+   [Input requirements](#input-requirements)). The images open as a slideshow. Move through them with
    Prev / Next, the arrow keys, or the thumbnails.
 2. **Count sperm.** Each image switches to its overlay as soon as it is
    counted. The count shows on its thumbnail.
 3. The side panel shows the current image's counts (total sperm, intact,
-   tail-less, head-less, total heads, total tails, and barely visible), and a
+   tail-less, head-less, total heads, total tails, and, on the grayscale page,
+   barely visible), and a
    table with the total, mean, median, and range of each across the batch. A
    color key under the image explains the overlay.
+
+**Hand count page.** Count sperm yourself, with no automatic counting:
+
+1. Choose a folder of images, then a CSV file: a new one, or one you already have. An
+   existing file needs an `image` column. Counts go in its `hand_count` column (added
+   if missing), and its other columns and rows are kept.
+2. Click a sperm to count it. Click a point to remove it. Undo is Ctrl+Z (⌘Z on a Mac),
+   the arrow keys change image, and H or **Hidden** hides the points. **No sperm** saves
+   a 0.
+3. Every click is saved. **Save** writes everything you changed again, if you want to be
+   sure, and the line above it shows when the file was last saved. Point positions go in a second file beside the first,
+   `<name>_points.csv`, so you can stop and continue later.
+
+A count that was typed into the `hand_count` column has no points. Clicking is off on
+that image until you clear the count, so it is not replaced by accident.
 
 Every run saves to a new folder, by default
 `~/EyeSpySC results/<folder name> <date time>/` ("Change…" picks another
 place). It contains `summary.csv`, `batch_stats.csv` and, per image, `original.png`,
 `overlay.png`, and `candidate_pixels.png` (the CLI's `--minimal` output).
-Earlier results are never overwritten. The magnification is fixed at 20x.
+Silver-stain runs add "silver" to the folder name. Earlier results are never
+overwritten. The magnification is fixed per page: 20x for grayscale, 40x for
+silver stain.
 
 The app runs the bundled `eyespysc` command for the work. Its counts are the
 same as the command line's.
@@ -80,6 +121,15 @@ Neither is expected in normal use.
 
 **Busy but reasonable frames are in scope.** For example,
 `20231215 cauda_0020` counts 52 and visually looks close to complete.
+
+The **silver-stain** pipeline (`--stain silver`) expects instead:
+
+| Requirement | Expected |
+|---|---|
+| Magnification | **40x objective** |
+| Imaging | Bright field, color (RGB). Silver-stained sperm: dark heads, tan to brown tails, on a light background |
+| Frame size | Any size of the same field of view: every image is resized to a 2400 px long side first. The Ward images are 4800×3600 (one is 1600×1200) |
+| Density | As for grayscale. The Ward 40x images hold 5 to 20 sperm each |
 
 ## How this differs from SCP
 
@@ -205,6 +255,78 @@ was replaced rather than retuned.
 Every head candidate is written to `instances.json` with its measurements and
 an accept/reject `reason`, so threshold tuning can be done from data.
 
+## Tail tracing for crowded images (`backend/src/eyespysc/tail_tracing.py`)
+
+`--method traced` is a second way to count grayscale images. It is experimental, and is
+not used by the desktop app. It is for crowded images whose sperm have **bright halos**.
+Images with weak halos show it almost no heads: use the standard method for those.
+
+1. **False halo lines.** A thick tail's halo makes the ridge filter see a second line
+   beside it. A ridge pixel that is not dark itself is dropped when a darker, stronger
+   line runs parallel within 10 px.
+2. **Cells.** Anything with a half-width above 10 px is a cell or debris sheet. It is not
+   erased, because sperm lie across cells. Tails are followed across it.
+3. **Tracing.** Each mass's skeleton is split at its crossings. Everything between long
+   pieces is merged into one hub, and at each hub the pieces that continue each other
+   with the least turn (at most 50 degrees) are joined. A tail is at least 150 px long
+   and locally straight.
+4. **Heads** are dark spots wider than a tail, with a bright halo. A tail takes at most
+   one head at each end. A tail with a head at both ends is two sperm. A second head
+   close to the first, along the same tail, is the same sperm's coiled midpiece. A head
+   with no tail must have the shape of a sperm head.
+5. **Count.** The total-sperm rule is unchanged. A head-less tail that leaves the frame
+   is reported (`edge_tails`) but not counted, because its head is probably outside.
+
+**Validation status.** On the 7 hand-counted caput images of a crowded set, the average error per image is 8.2%, against 43.5% for the standard method
+in v0.1.0-rc.5. One of the 7 was used to choose settings. Without it the error is 8.8%.
+**Testis images have no reference counts.** By eye, debris there is often counted as
+tail-less heads and many real heads are missed. Totals are more reliable than the split
+into intact, tail-less, and head-less.
+
+## Silver-stain pipeline (`backend/src/eyespysc/silver_stain.py`)
+
+Silver stain gives far more contrast than phase contrast, so this pipeline
+uses color instead of the Hessian ridge filter. Everything after detection
+(instances, the counting rule, overlay, and output files) is shared with the
+grayscale pipeline. All settings are in `SilverSettings`.
+
+1. **Working size.** Resize the image to a 2400 px long side, so one set of
+   pixel settings fits every capture of the 40x field.
+2. **Local background.** A 61 px median filter (removes sperm) and a Gaussian
+   blur give the background color around every pixel.
+3. **Head mask: relative darkness** `1 - pixel / background` of at least 0.35.
+   An opening 9 px across strips dark midpieces and tails off heads. A head is a
+   blob of 550–1400 px, 30–75 px long and at least 9 px wide; on the Ward images
+   heads measure 676–1180 px and debris specks at most about 460.
+4. **Tail mask: yellowness.** Silver-stained tails absorb blue more than red and
+   green, relative to the background: `(R + G) / 2 - B` of the
+   background-relative ratios, with hysteresis from 0.03 to 0.07. The grey
+   bubbles in the background are dark but colorless, and the white scratches
+   are brighter than the background, so neither enters.
+5. **Masses.** Tails, dark pixels, and heads grown by 5 px form connected
+   masses. Small holes (up to 1500 px) are filled, because each head's yellow
+   color fringe would otherwise leave a ring around it.
+6. **Count.** A mass's tails are ceil(ends / 2) of its skeleton (branches of at
+   least 60 px), as for grayscale; its heads are the head blobs in it. A mass
+   with no head needs a skeleton path of 150 px to count as a tail; a mass with
+   a head needs only 60 px of tail, since its tail may leave the frame. A head
+   with no tail mass is tail-less. Total sperm = intact + the larger of
+   tail-less and head-less.
+
+There is no barely-visible category: silver-stained tails are not faint.
+
+**Validation status.** Not yet checked against expert counts. On the 15 Ward
+40x images (B6, Prssly, and Teyorf1, A–E; 146 heads in all) a non-expert
+by-eye review of the overlays (2026-11-06) agreed with every head the pipeline
+reports and found no missed heads. Tails are less certain: tails entering from
+the frame edge count as head-less, as the counting rule says, and the review
+found these errors:
+
+- A tail broken by a white bubble counts as a second, head-less tail.
+- A head lying beside a stained ring or clump can count as intact rather than
+  tail-less (the total is the same).
+- Short curls of tan debris longer than about 150 px count as head-less tails.
+
 ## Setup
 
 Requires Python 3.11+, and for the desktop app Node.js 22 and the Rust
@@ -247,6 +369,13 @@ backend/.venv/bin/eyespysc --input inputsTest/EXAMPLE_testis_0007_TRANS.tif \
 - `--minimal` writes only `original.png` (the input as an unannotated 8-bit
   PNG, for comparison), `overlay.png`, and `candidate_pixels.png` per image,
   plus the root `summary.csv`.
+- `--stain silver` counts silver-stained 40x color images with the
+  [silver-stain pipeline](#silver-stain-pipeline-backendsrceyespyscsilver_stainpy).
+  The default is `--stain grayscale`. The magnification options below apply to
+  grayscale only; with `--stain silver` they are refused.
+- `--method traced` counts by
+  [tail tracing](#tail-tracing-for-crowded-images-backendsrceyespysctail_tracingpy).
+  The default is `--method standard`.
 - `--magnification N` defaults to **20**, the lab standard. Leave it alone for
   normal use. Other values scale every length and area by N/20 and switch on
   an experimental relief-contrast mode from 40x up. Neither is validated, and
@@ -272,12 +401,15 @@ backend/.venv/bin/eyespysc --input inputsTest --output-root outputs/runFull \
   desktop app reads this.
 - `--preview-only` counts nothing. It writes an 8-bit `preview.png` (long side
   at most 1600 px) and `thumb.png` (240 px) per image, for the app's slideshow.
+  With `--stain silver` they stay in color.
 
 ## Outputs
 
 `<output-root>/summary.csv` holds one row per image: `total_sperm`, `intact`,
 `tailless`, `headless`, `total_heads`, `total_tails`, `barely_visible`,
-`overlap_clusters`, and noise and threshold values.
+`overlap_clusters`, `magnification`, and noise and threshold values. Silver-stain
+runs have a `stain` column (`silver`) in place of the noise and threshold
+values, and `barely_visible` is always 0.
 
 `<output-root>/batch_stats.csv` holds one row per count, with its total, mean,
 median, minimum, and maximum across the images. Each image's total sperm is
@@ -288,7 +420,7 @@ Each image also gets a folder, `<output-root>/<image-stem>/`, containing:
 
 | File | Contents |
 |---|---|
-| `original.png` | The input as an 8-bit grayscale PNG, unannotated |
+| `original.png` | The input as an 8-bit grayscale PNG (color for silver stain), unannotated |
 | `overlay.png` | Colored instances, numbered head markers, and the counts with a color key |
 | `sperm_mask.png` | Binary union of the accepted sperm masses |
 | `instance_labels.png` | 16-bit instance id map (0 = background) |
@@ -461,7 +593,12 @@ algorithm is re-tuned against the reference counts.
    and the head-candidate diagnostics) are a natural starting point.
 2. **Validation set.** Collect more lab images with manual sperm counts and
    measure count error before further tuning.
-3. **Higher-contrast imaging, if needed.** The lab **can** produce
+3. **Expert counts for the silver-stain images (to do).** The user plans to get
+   expert counts (intact, tail-less, head-less) for the 15 Ward 40x images.
+   Until then the silver-stain counts rest on a non-expert by-eye review. When
+   they arrive, score the pipeline against them before tuning
+   `SilverSettings`, and focus on tails: heads already matched the review.
+4. **Higher-contrast imaging, if needed.** The lab **can** produce
    higher-contrast images. This project deliberately starts with the current
    low-contrast images because that requires **no change to lab methodology**.
    If count accuracy, especially for faint tails or cell-versus-debris

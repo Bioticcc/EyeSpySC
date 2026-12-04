@@ -98,6 +98,8 @@ if the ZIP is in ~/Downloads:
    \`\`\`
 
    Choose a folder or images, look through them, then press **Count sperm**.
+   Use the **Hand count** page to click each sperm yourself and save the
+   totals to a CSV file. **Silver stain** is for silver-stained 40x images.
    Accepted files: .tif, .tiff, .png, .jpg, .jpeg and .bmp, 8- or 16-bit
    grayscale (color is converted to gray).
    Results are saved under \`~/EyeSpySC results/\` and shown in the app.
@@ -112,7 +114,7 @@ if the ZIP is in ~/Downloads:
    Results: \`summary.csv\` plus one folder of overlays per image. Run
    \`eyespysc --help\` for all options.
 
-Settings are tuned for 20x grayscale phase-contrast images only, and counts
+Grayscale settings are tuned for 20x phase-contrast images only, and counts
 are provisional until validated against expert counts. On WSL the app opens
 through WSLg.
 

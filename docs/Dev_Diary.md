@@ -194,3 +194,104 @@ ZhengTest rerun: counts match on 11 of 12 images, `M3O4_0003` gives 12 with cont
 against 11, and heads moved on two images. The numpy thinning stays.
 
 New regression baseline: `outputs/runFull_2026-11-04/`.
+
+## 2026-11-06: Silver-stain pipeline (second counting mode)
+
+While the supervisor tests rc.5, the user asked for a second mode for the Ward
+images that SCP was built on: silver-stained, bright-field color, 40x. They live in
+`Sperm_Morphology_Recognition/Algorithmic_Pixel_Mask_For_Tails/Raw_Ward_Data/Sperm
+40x Raw Photos/` (15 images: B6, Prssly, Teyorf1, A–E; 4800x3600, except
+`B6 A` at 1600x1200 of the same field). There are also 100x exemplars there; the
+user asked for 40x only.
+
+It is a separate module, `silver_stain.py`, not a set of new thresholds for the
+grayscale pipeline. These images differ in kind: heads are near-black, tails are
+strongly colored, and the background holds grey bubbles and white scratches. The
+Hessian ridge and lens-shape tests exist to find faint grey tails and would only get
+in the way. Instances, the counting rule, the overlay, and the output files are shared,
+and the grayscale path is unchanged: the 100-image batch still gives a `summary.csv`
+identical to `outputs/runFull_2026-11-04/`.
+
+What mattered, in the order it was found:
+
+- **Relative, not absolute, thresholds.** Head brightness ranges from V≈80 (`B6 A`)
+  to V≈120 (`Teyorf1 D`) between exposures, so SCP's fixed HSV gates do not carry
+  over. Darkness and yellowness are both taken relative to a median-filtered
+  background.
+- **Yellowness separates tails from bubbles.** `(R + G) / 2 - B` of the
+  background-relative ratios: tails are strongly positive, bubbles are dark but near
+  zero, scratches are brighter than the background.
+- **Heads have a yellow color fringe** (chromatic aberration on one edge) and a
+  faintly yellow inside, so the tail mask wraps each head. First attempts cut a band
+  around each head and paired heads with tail ends. That also cut passing tails into
+  pieces and added false ends. Counting on whole masses as the grayscale pipeline
+  does (tails = ceil(ends / 2), with small holes filled to remove the fringe rings)
+  was simpler and better: `Teyorf1 A` then matched the by-eye count.
+- **A 9 px opening keeps lightly stained heads head-sized.** One head in `Prssly A`
+  merged with its dark midpiece into a 228 px blob. After the opening, heads measure
+  676–1180 px and debris specks at most about 460.
+- **Two length tests.** A loose tail needs a 150 px skeleton *path* (a pixel count let
+  a debris tangle through on `Prssly C`); a mass with a head needs only 60 px of tail,
+  since a tail can leave the frame right after its head (`Prssly D`).
+
+Result on the 15 images: 170 sperm (146 heads, 170 tails). A non-expert by-eye review
+of every overlay found all heads and no false ones. Tail errors seen: a tail broken by a
+white bubble counts twice (`Teyorf1 B`), a head beside a stained ring counts as intact
+rather than tail-less (`Teyorf1 E`, same total), and short tan curls can count as
+head-less tails. No expert counts exist for these images.
+
+Desktop app: the sidebar now has a **Grayscale** and a **Silver stain** page; each
+names its staining at the top and passes `--stain` to the CLI. Not yet checked by hand
+in the packaged app; the browser build was checked in a headless screenshot.
+
+
+## 2026-12-04: Tail tracing and the Hand count page
+
+A lab member tested rc.5 on crowded images: overlapping sperm were miscounted, cells were
+joined to sperm, and heads were missed. A new set of 89 images came with hand counts for 7
+caput images. rc.5 counted about half the sperm on them, an average error of 43.5%.
+
+**Theory.** The fewest continuous lines that draw a connected graph is half the number of
+points where an odd number of lines meet (Euler). The standard rule, free ends / 2, leaves
+out ends hidden against another sperm. On synthetic tangles of 45 real sperm outlines it is
+off by 33%, against 6% for the odd-point rule and 5% for following each tail. Tracing was
+chosen because it also says which tail belongs to which head.
+
+**What mattered, in order.**
+
+- **Halos draw false tails.** See README step 1. A plain darkness filter also removes them,
+  but breaks faint tails.
+- **Halo brightness finds heads.** Around a head it is 10 to 16 noise units, against a median
+  near 4 for debris. The lab's older images have weak halos (4 to 6), so this finds no heads
+  there. That is why tracing is a separate, opt-in method and the standard one is unchanged.
+- **One head per tail end** removes the second marker on coiled sperm.
+- **Straightness of a pixel path depends on its angle.** Straight tails at 20 to 35 degrees
+  measured about 0.83 and were rejected. A synthetic test caught it. The path is now smoothed
+  first. The standard method measures unsmoothed paths too, and was not changed.
+
+**How settings were chosen.** Head settings by whether markers fell on heads marked by eye
+on three images, not by the hand counts: 192 combinations were tried, and one that scored
+4.6% against the counts was passed over, because picking it would fit the answers. The
+straightness cut is the value 95% of caput tails with a head pass.
+
+**Result.** 8.2% average error on the 7 images (8.8% without the one used for settings),
+with a total almost equal to the hand count. Testis is not solved: on two marked testis images it found 12 of 31
+heads, with 14 false ones. The 100-image baseline is unchanged for the standard method.
+
+**Hand count page.** The user asked for a simple click-to-count tool that runs on a Mac.
+It is a page of EyeSpySC rather than a separate app: the Mac packaging is the same work
+either way, and the folder loading and slideshow already existed. Each page now keeps its own
+previews; before, loading images on one page deleted the other page's.
+
+## 2026-12-04: v0.1.0-rc.6, first release with Mac builds
+
+The user asked for a Save button on the Hand count page and for every release to cover Linux
+and Mac. The Linux release workflow became `release.yml`, which builds Linux, Apple Silicon
+and Intel and publishes only if all three pass. `macholib` is in the hash-checked lock file
+for both systems, because PyInstaller needs it on a Mac; one lock file now serves both.
+
+The Save button rewrites every image changed since the file was opened, so it also recovers
+a change whose automatic save failed. Before this, the status line still said "Saved to"
+after a failed save.
+
+Tail tracing stays command line only. The app's grayscale page uses the standard method.

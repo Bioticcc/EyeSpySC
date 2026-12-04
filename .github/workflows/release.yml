@@ -1,17 +1,17 @@
-name: Release Linux
+name: Release
 
 on:
   push:
     tags:
       - "v*"
-  # Manual dry run: builds and verifies the package without publishing.
+  # Manual dry run: builds and verifies every package without publishing.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  linux:
     name: Build Linux x86_64 release
     runs-on: ubuntu-22.04
     permissions:
@@ -152,9 +152,116 @@ jobs:
           path: release-artifacts/*.zip
           if-no-files-found: error
 
+  macos:
+    name: Build macOS (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Apple Silicon
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - label: Intel
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+    env:
+      TAURI_TARGET: ${{ matrix.target }}
+      VITE_BUILD_REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Select pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal
+          rustup default 1.98.0
+      - name: Create backend build environment
+        run: |
+          python3 -m venv backend/.venv
+          backend/.venv/bin/python -m pip install --require-hashes -r backend/requirements-build.lock
+          backend/.venv/bin/python -m pip install --no-deps -e ./backend
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Run application checks
+        run: ./scripts/check.sh
+      - name: Build and smoke the command-line sidecar
+        run: |
+          bash scripts/build-linux-sidecars.sh "${TAURI_TARGET}"
+          bash scripts/smoke-packaged-cli.sh \
+            "backend/dist/sidecars/eyespysc-cli-${TAURI_TARGET}" "${GITHUB_SHA}"
+      - name: Build the Mac app
+        working-directory: desktop
+        run: npm run tauri:release:macos -- --target "${TAURI_TARGET}"
+      - name: Test desktop shell
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      - name: Verify the app and collect release artifacts
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          release_version=$(node -p "require('./desktop/package.json').version")
+          if [[ "${REF_TYPE}" == "tag" && "${RELEASE_TAG}" != "v${release_version}" ]]; then
+            echo "Tag ${RELEASE_TAG} does not match package version ${release_version}." >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=("desktop/src-tauri/target/${TAURI_TARGET}/release/bundle/dmg/"*.dmg)
+          if (( ${#dmgs[@]} != 1 )); then
+            echo "Expected exactly one disk image; found ${#dmgs[@]}." >&2
+            exit 1
+          fi
+          if ! grep -rqF "${GITHUB_SHA}" desktop/dist/assets; then
+            echo "The desktop build does not contain build revision ${GITHUB_SHA}." >&2
+            exit 1
+          fi
+
+          # Check the app exactly as packaged.
+          mount_point=$(mktemp -d)
+          hdiutil attach "${dmgs[0]}" -nobrowse -readonly -mountpoint "${mount_point}"
+          app="${mount_point}/EyeSpySC.app"
+          codesign --verify --deep --strict "${app}"
+          programs=$(ls "${app}/Contents/MacOS" | sort | tr '\n' ' ')
+          if [[ "${programs}" != "eyespysc eyespysc-desktop " ]]; then
+            echo "Unexpected programs in the app: ${programs}" >&2
+            exit 1
+          fi
+          bash scripts/smoke-packaged-cli.sh "${app}/Contents/MacOS/eyespysc" "${GITHUB_SHA}"
+
+          # The app itself must start and stay open.
+          "${app}/Contents/MacOS/eyespysc-desktop" &
+          app_pid=$!
+          sleep 15
+          if ! kill -0 "${app_pid}"; then
+            echo "The desktop app closed by itself after starting." >&2
+            exit 1
+          fi
+          kill "${app_pid}"
+          wait "${app_pid}" || true
+          hdiutil detach "${mount_point}" -force
+
+          bash scripts/create-macos-release-zip.sh \
+            "${release_version}" "${TAURI_TARGET}" "${dmgs[0]}" release-artifacts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eyespysc-${{ matrix.target }}-release-${{ github.ref_name }}
+          path: release-artifacts/*.zip
+          if-no-files-found: error
+
+  # Every release has all platforms: nothing is published unless every build passed.
   publish:
     name: Publish GitHub release
-    needs: build
+    needs: [linux, macos]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     permissions:
@@ -162,7 +269,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: eyespysc-linux-release-${{ github.ref_name }}
+          pattern: eyespysc-*-release-${{ github.ref_name }}
+          merge-multiple: true
           path: release-artifacts
       - name: Publish tagged release
         env:
@@ -171,7 +279,16 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           release_version="${RELEASE_TAG#v}"
-          zip_name="EyeSpySC_ver${release_version}_Linux-x86_64_Ubuntu-Debian.zip"
+          zip_names=(
+            "EyeSpySC_ver${release_version}_Linux-x86_64_Ubuntu-Debian.zip"
+            "EyeSpySC_ver${release_version}_macOS_Apple-Silicon.zip"
+            "EyeSpySC_ver${release_version}_macOS_Intel.zip"
+          )
+          cd release-artifacts
+          if ! diff <(printf '%s\n' "${zip_names[@]}" | sort) <(ls | sort); then
+            echo "The built ZIPs are not the expected ones." >&2
+            exit 1
+          fi
           # This job intentionally has no source checkout. Read the annotated
           # tag object through the authenticated GitHub API instead.
           tag_object_sha=$(gh api "repos/${GH_REPO}/git/ref/tags/${RELEASE_TAG}" --jq '.object | select(.type == "tag") | .sha')
@@ -193,17 +310,17 @@ jobs:
 
           if gh release view "${RELEASE_TAG}" --repo "${GH_REPO}" >/dev/null 2>&1; then
             while IFS= read -r asset_name; do
-              if [[ "${asset_name}" != "${zip_name}" ]]; then
+              if [[ ! -f "${asset_name}" ]]; then
                 gh release delete-asset "${RELEASE_TAG}" "${asset_name}" \
                   --yes \
                   --repo "${GH_REPO}"
               fi
             done < <(gh release view "${RELEASE_TAG}" --repo "${GH_REPO}" --json assets --jq '.assets[].name')
-            gh release upload "${RELEASE_TAG}" "release-artifacts/${zip_name}" \
+            gh release upload "${RELEASE_TAG}" "${zip_names[@]}" \
               --clobber \
               --repo "${GH_REPO}"
           else
-            gh release create "${RELEASE_TAG}" "release-artifacts/${zip_name}" \
+            gh release create "${RELEASE_TAG}" "${zip_names[@]}" \
               --title "${release_title}" \
               --generate-notes \
               --repo "${GH_REPO}" \

@@ -1,9 +1,9 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 
-import type { ImageSummary } from "./stats";
+import type { ImageSummary, Stain } from "./stats";
 
 /** JSON lines printed by `eyespysc --json-progress`. */
 export type CliEvent =
@@ -30,6 +30,9 @@ export type CliEvent =
 const IMAGE_EXTENSIONS = ["tif", "tiff", "png", "jpg", "jpeg", "bmp"];
 
 export const ACCEPTED_TYPES_TEXT = "TIFF (.tif, .tiff), PNG, JPEG (.jpg, .jpeg) and BMP";
+
+/** The Mac app uses the standard Mac title bar instead of the house one. */
+export const IS_MAC = navigator.userAgent.includes("Macintosh");
 
 export function isDesktopShell() {
   return "__TAURI_INTERNALS__" in window;
@@ -65,22 +68,45 @@ export async function homeFolder(): Promise<string> {
   return (await homeDir()).replace(/\/+$/, "");
 }
 
-export async function previewImages(inputs: string[], onEvent: (event: CliEvent) => void) {
+/** Each page keeps its own previews. "hand" previews are in color and near full size. */
+export async function previewImages(inputs: string[], page: Stain | "hand", onEvent: (event: CliEvent) => void) {
   requireDesktop("Loading images");
   const channel = new Channel<CliEvent>();
   channel.onmessage = onEvent;
-  await invoke("preview_images", { inputs, onEvent: channel });
+  await invoke("preview_images", { inputs, page, onEvent: channel });
+}
+
+const CSV_FILTER = [{ name: "CSV file", extensions: ["csv"] }];
+
+export async function chooseCsv(folder: string): Promise<string | null> {
+  requireDesktop("Choosing a CSV file");
+  return open({ title: "Choose the CSV file to update", defaultPath: folder, filters: CSV_FILTER });
+}
+
+export async function chooseNewCsv(suggested: string): Promise<string | null> {
+  requireDesktop("Making a CSV file");
+  const path = await save({ title: "Save a new CSV file", defaultPath: suggested, filters: CSV_FILTER });
+  return path && !/\.csv$/i.test(path) ? `${path}.csv` : path;
+}
+
+export async function readCsvFile(path: string): Promise<string | null> {
+  return invoke("read_csv_file", { path });
+}
+
+export async function writeCsvFile(path: string, contents: string): Promise<void> {
+  await invoke("write_csv_file", { path, contents });
 }
 
 export async function countSperm(
   inputs: string[],
   outputRoot: string,
+  stain: Stain,
   onEvent: (event: CliEvent) => void,
 ) {
   requireDesktop("Counting");
   const channel = new Channel<CliEvent>();
   channel.onmessage = onEvent;
-  await invoke("count_sperm", { inputs, outputRoot, onEvent: channel });
+  await invoke("count_sperm", { inputs, outputRoot, stain, onEvent: channel });
 }
 
 /** URL the window can load a PNG from. Rust allows only the preview and results folders. */

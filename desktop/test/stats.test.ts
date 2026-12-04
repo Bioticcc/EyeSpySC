@@ -6,11 +6,13 @@ import {
   baseName,
   batchStats,
   COLOR_KEY,
+  colorKeyFor,
   compareToMean,
   countTable,
   folderTimestamp,
   formatNumber,
   parentPath,
+  STAINS,
 } from "../src/stats.ts";
 
 test("batch stats for odd and even counts", () => {
@@ -65,4 +67,25 @@ test("path helpers", () => {
   assert.equal(baseName("/data/caput/a.tif"), "a.tif");
   assert.equal(parentPath("/data/caput/a.tif"), "/data/caput");
   assert.equal(parentPath("/a.tif"), "/");
+});
+
+test("silver stain has no barely visible row or color", () => {
+  const one = { total_sperm: 5, intact: 4, tailless: 0, headless: 1, total_heads: 4, total_tails: 5, barely_visible: 0, overlap_clusters: 0 };
+  assert.equal(countTable([one], "grayscale").length, 7);
+  assert.deepEqual(
+    countTable([one], "silver").map((row) => row.key),
+    ["total_sperm", "intact", "tailless", "headless", "total_heads", "total_tails"],
+  );
+  assert.equal(colorKeyFor("grayscale").length, COLOR_KEY.length);
+  assert.ok(!colorKeyFor("silver").some(({ constant }) => constant === "BARELY_VISIBLE_COLOR"));
+});
+
+test("stains match the CLI's --stain choices and magnifications", () => {
+  const source = readFileSync(new URL("../../backend/src/eyespysc/sperm_count.py", import.meta.url), "utf8");
+  const match = source.match(/^STAINS = \(([^)]*)\)$/m);
+  assert.ok(match, "STAINS is missing from sperm_count.py");
+  assert.deepEqual(Object.keys(STAINS), [...match[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]));
+  assert.equal(STAINS.grayscale.objective, "20x");
+  assert.equal(STAINS.silver.objective, "40x");
+  assert.equal(STAINS.grayscale.folderTag, "");
 });

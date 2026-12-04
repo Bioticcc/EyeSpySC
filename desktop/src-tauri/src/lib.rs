@@ -135,6 +135,14 @@ fn input_args(inputs: &[String]) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
+/// `--stain` for the CLI. Only the two pipelines it knows are passed through.
+fn stain_args(stain: &str) -> Result<Vec<String>, String> {
+    match stain {
+        "grayscale" | "silver" => Ok(vec!["--stain".to_string(), stain.to_string()]),
+        _ => Err(format!("Unknown stain: {stain}")),
+    }
+}
+
 /// Let the window load images (previews, overlays) from this folder only.
 fn allow_images_from(app: &AppHandle, folder: &Path) -> Result<(), String> {
     app.asset_protocol_scope()
@@ -142,21 +150,36 @@ fn allow_images_from(app: &AppHandle, folder: &Path) -> Result<(), String> {
         .map_err(|error| format!("Could not allow images from {}: {error}", folder.display()))
 }
 
+/// CLI options for one page's previews. Hand counting keeps the image's colors and
+/// nearly all its pixels, because people zoom in on it.
+fn preview_args(page: &str) -> Result<Vec<String>, String> {
+    if page == "hand" {
+        let mut args = stain_args("silver")?;
+        args.extend(["--preview-long-side".to_string(), "3000".to_string()]);
+        return Ok(args);
+    }
+    // Silver-stain previews stay in color.
+    stain_args(page)
+}
+
 /// Write an 8-bit preview and thumbnail of every image into the app cache,
-/// replacing the previous selection's previews. Each selection gets a new
+/// replacing the same page's previous previews. Each selection gets a new
 /// folder, so the window never shows a cached image from an earlier one.
 #[tauri::command]
 async fn preview_images(
     app: AppHandle,
     inputs: Vec<String>,
+    page: String,
     on_event: Channel<Value>,
 ) -> Result<(), String> {
     let mut args = input_args(&inputs)?;
+    args.extend(preview_args(&page)?);
     let cache = app
         .path()
         .app_cache_dir()
         .map_err(|error| format!("Could not find the cache folder: {error}"))?
-        .join("previews");
+        .join("previews")
+        .join(&page);
     if cache.exists() {
         std::fs::remove_dir_all(&cache)
             .map_err(|error| format!("Could not clear old previews: {error}"))?;
@@ -189,9 +212,11 @@ async fn count_sperm(
     app: AppHandle,
     inputs: Vec<String>,
     output_root: String,
+    stain: String,
     on_event: Channel<Value>,
 ) -> Result<(), String> {
     let mut args = input_args(&inputs)?;
+    args.extend(stain_args(&stain)?);
     let output = PathBuf::from(&output_root);
     if !output.is_absolute() {
         return Err("The results folder must be an absolute path.".to_string());
@@ -218,7 +243,47 @@ async fn count_sperm(
     .map_err(|error| format!("The count could not finish: {error}"))?
 }
 
+/// Hand counts may only be read from and written to CSV files.
+fn csv_path(path: &str) -> Result<PathBuf, String> {
+    let file = PathBuf::from(path);
+    let is_csv = file
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"));
+    if !file.is_absolute() || !is_csv {
+        return Err(format!("Not a CSV file: {path}"));
+    }
+    Ok(file)
+}
+
+/// The text of a CSV file, or nothing if it does not exist yet.
+#[tauri::command]
+fn read_csv_file(path: String) -> Result<Option<String>, String> {
+    match std::fs::read(csv_path(&path)?) {
+        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
+            format!("{path} is not UTF-8 text. In Excel, save it as \"CSV UTF-8\".")
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Could not read {path}: {error}")),
+    }
+}
+
+/// Replace a CSV file in one step, so a crash never leaves half a file.
+#[tauri::command]
+fn write_csv_file(path: String, contents: String) -> Result<(), String> {
+    let file = csv_path(&path)?;
+    let mut draft = file.clone().into_os_string();
+    draft.push(".saving");
+    let draft = PathBuf::from(draft);
+    std::fs::write(&draft, contents)
+        .and_then(|()| std::fs::rename(&draft, &file))
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&draft);
+            format!("Could not save {path}: {error}")
+        })
+}
+
 // Copied from Missus Tom (desktop/src-tauri/src/lib.rs, v0.4.8): WSL-aware folder opener.
+// The macOS opener is EyeSpySC's own.
 fn is_wsl_release(release: &str) -> bool {
     let release = release.to_ascii_lowercase();
     release.contains("microsoft") || release.contains("wsl")
@@ -266,12 +331,13 @@ fn open_directory_blocking(path: &str) -> Result<(), String> {
             .map_err(|error| format!("Could not start explorer.exe: {error}"))?;
         return Ok(());
     }
-    let status = Command::new("xdg-open")
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let status = Command::new(opener)
         .arg(&canonical)
         .status()
-        .map_err(|error| format!("Could not start xdg-open: {error}"))?;
+        .map_err(|error| format!("Could not start {opener}: {error}"))?;
     if !status.success() {
-        return Err(format!("xdg-open could not open the folder (exit status {status})."));
+        return Err(format!("{opener} could not open the folder (exit status {status})."));
     }
     Ok(())
 }
@@ -301,6 +367,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             preview_images,
             count_sperm,
+            read_csv_file,
+            write_csv_file,
             open_directory
         ])
         .build(tauri::generate_context!())
@@ -337,6 +405,39 @@ mod tests {
             input_args(&["/data/a.tif".to_string(), "/data/b".to_string()]).unwrap(),
             vec!["--input", "/data/a.tif", "--input", "/data/b"]
         );
+    }
+
+    #[test]
+    fn stain_args_pass_only_known_stains() {
+        assert_eq!(stain_args("grayscale").unwrap(), vec!["--stain", "grayscale"]);
+        assert_eq!(stain_args("silver").unwrap(), vec!["--stain", "silver"]);
+        assert!(stain_args("--overwrite").is_err());
+        assert!(stain_args("").is_err());
+    }
+
+    #[test]
+    fn preview_args_per_page() {
+        assert_eq!(preview_args("grayscale").unwrap(), vec!["--stain", "grayscale"]);
+        assert_eq!(
+            preview_args("hand").unwrap(),
+            vec!["--stain", "silver", "--preview-long-side", "3000"]
+        );
+        assert!(preview_args("../elsewhere").is_err());
+    }
+
+    #[test]
+    fn csv_files_are_replaced_whole_and_nothing_else_is_touched() {
+        let folder = std::env::temp_dir().join(format!("eyespysc-csv-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("counts.csv").to_string_lossy().into_owned();
+        assert_eq!(read_csv_file(path.clone()).unwrap(), None);
+        write_csv_file(path.clone(), "image,hand_count\n".to_string()).unwrap();
+        write_csv_file(path.clone(), "image,hand_count\na.tif,3\n".to_string()).unwrap();
+        assert_eq!(read_csv_file(path).unwrap().unwrap(), "image,hand_count\na.tif,3\n");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(write_csv_file("/tmp/image.tif".to_string(), String::new()).is_err());
+        assert!(write_csv_file("counts.csv".to_string(), String::new()).is_err());
     }
 
     #[test]

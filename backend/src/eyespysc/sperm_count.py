@@ -11,6 +11,9 @@ so total sperm = intact + the larger of tail-less and head-less. When one
 connected mass holds several sperm, the whole mass is highlighted as an overlap
 cluster and its heads and tails are still counted individually. Barely visible
 tails are reported separately and are not in the total.
+
+--stain silver counts silver-stained 40x bright-field color images instead,
+with the color pipeline in silver_stain.py and the same counting rule.
 """
 
 from __future__ import annotations
@@ -57,6 +60,9 @@ HEADLESS_COLOR = (0, 170, 255)
 TAILLESS_COLOR = (230, 70, 230)
 BARELY_VISIBLE_COLOR = (240, 220, 60)
 HEAD_COLOR = (255, 40, 40)
+
+STAINS = ("grayscale", "silver")
+METHODS = ("standard", "traced")
 
 COUNT_COLUMNS = (
     "total_sperm",
@@ -230,6 +236,17 @@ def load_gray(path: Path) -> NDArray[Any]:
                 data = np.asarray(img).astype(np.uint32)
                 return np.clip(data >> 8, 0, 255).astype(np.uint8)
             return np.asarray(img.convert("L"))
+    except (UnidentifiedImageError, OSError) as exc:
+        raise RuntimeError(f"Could not read image: {path}") from exc
+
+
+def load_rgb(path: Path) -> NDArray[Any]:
+    """An 8-bit RGB image; 16-bit and grayscale inputs are converted like load_gray."""
+    try:
+        with Image.open(path) as img:
+            if img.mode.startswith("I;16") or img.mode == "I":
+                return cast(NDArray[Any], cv2.cvtColor(load_gray(path), cv2.COLOR_GRAY2RGB))
+            return np.asarray(img.convert("RGB"))
     except (UnidentifiedImageError, OSError) as exc:
         raise RuntimeError(f"Could not read image: {path}") from exc
 
@@ -1275,8 +1292,12 @@ def analyze_image(gray: NDArray[Any], settings: Settings | None = None) -> dict[
     }
 
 
-def draw_count_key(out: NDArray[Any], result: dict[str, Any]) -> None:
-    """The counts and color key, on a darkened panel in the top-left corner."""
+def draw_count_key(out: NDArray[Any], result: dict[str, Any], scale: float = 1.0) -> None:
+    """The counts and color key, on a darkened panel in the top-left corner.
+
+    scale enlarges the panel for large frames; the silver pipeline has no
+    barely-visible category, so its key leaves that row out.
+    """
     counts = result["counts"]
     clusters = sum(1 for i in result["instances"] if i.kind == "overlap_cluster")
     white = (255, 255, 255)
@@ -1290,21 +1311,44 @@ def draw_count_key(out: NDArray[Any], result: dict[str, Any]) -> None:
         (f"Total heads: {counts['total_heads']}", white, None),
         (f"Total tails: {counts['total_tails']}", white, None),
     ]
-    line_height, width = 26, 320
-    height = line_height * len(lines) + 12
+    if result.get("stain") == "silver":
+        lines = [line for line in lines if not line[0].startswith("Barely visible")]
+
+    def px(value: float) -> int:
+        return int(round(value * scale))
+
+    line_height, width = px(26), px(320)
+    height = line_height * len(lines) + px(12)
     panel = out[:height, :width]
     panel[:] = (panel * 0.3).astype(np.uint8)
     for row, (text, color, swatch) in enumerate(lines):
-        baseline = 25 + row * line_height
+        baseline = px(25) + row * line_height
         if swatch is not None:
-            cv2.rectangle(out, (10, baseline - 14), (24, baseline), swatch, -1)
-        left = 32 if swatch is not None else 10
-        cv2.putText(out, text, (left, baseline), cv2.FONT_HERSHEY_SIMPLEX, 0.65, color, 2)
+            cv2.rectangle(out, (px(10), baseline - px(14)), (px(24), baseline), swatch, -1)
+        left = px(32) if swatch is not None else px(10)
+        cv2.putText(
+            out, text, (left, baseline), cv2.FONT_HERSHEY_SIMPLEX, 0.65 * scale, color, px(2)
+        )
 
 
-def render_overlay(gray: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:
-    rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
-    overlay = rgb.astype(np.float32)
+def as_rgb(image: NDArray[Any]) -> NDArray[Any]:
+    """A grayscale image as RGB; an RGB image unchanged."""
+    if image.ndim == 3:
+        return image
+    return cast(NDArray[Any], cv2.cvtColor(image, cv2.COLOR_GRAY2RGB))
+
+
+def render_overlay(image: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:
+    """Counted objects, head markers, and the count key over the image.
+
+    result["draw_scale"] (default 1) enlarges labels and markers for large frames.
+    """
+    scale = float(result.get("draw_scale", 1.0))
+
+    def px(value: float) -> int:
+        return int(round(value * scale))
+
+    overlay = as_rgb(image).astype(np.float32)
     instance_map = result["instance_map"]
     colors = {
         "intact": INTACT_COLOR,
@@ -1328,48 +1372,64 @@ def render_overlay(gray: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:
                 else f"#{inst.instance_id}"
             )
             cv2.putText(
-                out, label, (x, max(14, y - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, colors[inst.kind], 2
+                out,
+                label,
+                (x, max(px(14), y - px(4))),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6 * scale,
+                colors[inst.kind],
+                px(2),
             )
         marker = TAILLESS_COLOR if inst.kind == "tailless" else HEAD_COLOR
         for hx, hy in inst.heads_xy:
             head_number += 1
             center = (int(round(hx)), int(round(hy)))
-            cv2.circle(out, center, 14, marker, 2)
+            cv2.circle(out, center, px(14), marker, px(2))
             cv2.putText(
                 out,
                 str(head_number),
-                (center[0] + 15, center[1] + 5),
+                (center[0] + px(15), center[1] + px(5)),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
+                0.6 * scale,
                 marker,
-                2,
+                px(2),
             )
-    draw_count_key(out, result)
+    draw_count_key(out, result, scale)
     return out
 
 
 def write_outputs(
     image_path: Path,
-    gray: NDArray[Any],
+    image: NDArray[Any],
     result: dict[str, Any],
     out_dir: Path,
     minimal: bool = False,
 ) -> dict[str, Any]:
-    """Write per-image artifacts.
+    """Write per-image artifacts. image is grayscale or, for silver stain, RGB.
 
     minimal=True writes only original, overlay and candidate pixels.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(gray).save(out_dir / "original.png")
-    Image.fromarray(render_overlay(gray, result)).save(out_dir / "overlay.png")
-    Image.fromarray(result["masks"]["sperm_pixels"]).save(out_dir / "candidate_pixels.png")
-    height, width = gray.shape
+    # Silver-stain frames are 17-megapixel color images: light compression saves
+    # them about five times faster for files about 20% larger.
+    png: dict[str, Any] = {"compress_level": 1} if result.get("stain") == "silver" else {}
+    Image.fromarray(image).save(out_dir / "original.png", **png)
+    traced = result.get("method") == "traced"
+    if traced:
+        from .tail_tracing import render_traced_overlay
+
+        overlay = render_traced_overlay(image, result)
+    else:
+        overlay = render_overlay(image, result)
+    Image.fromarray(overlay).save(out_dir / "overlay.png", **png)
+    Image.fromarray(result["masks"]["sperm_pixels"]).save(out_dir / "candidate_pixels.png", **png)
+    height, width = image.shape[:2]
     if not minimal:
         Image.fromarray(((result["instance_map"] > 0) * 255).astype(np.uint8)).save(
-            out_dir / "sperm_mask.png"
+            out_dir / "sperm_mask.png", **png
         )
         cv2.imwrite(str(out_dir / "instance_labels.png"), result["instance_map"])
-        write_crops(gray, result, out_dir / "crops")
+        write_crops(image, result, out_dir / "crops")
 
     summary = {
         "image": str(image_path),
@@ -1378,10 +1438,16 @@ def write_outputs(
         **result["counts"],
         "overlap_clusters": sum(1 for i in result["instances"] if i.kind == "overlap_cluster"),
         "magnification": result["magnification"],
-        "noise_sigma": round(result["masks"]["noise"], 3),
-        "ridge_low": round(result["masks"]["ridge_low"], 3),
-        "ridge_high": round(result["masks"]["ridge_high"], 3),
     }
+    if traced:
+        summary["method"] = "traced"
+        summary["edge_tails"] = result["edge_tails"]
+    if result.get("stain") == "silver":
+        summary["stain"] = "silver"
+    else:
+        summary["noise_sigma"] = round(result["masks"]["noise"], 3)
+        summary["ridge_low"] = round(result["masks"]["ridge_low"], 3)
+        summary["ridge_high"] = round(result["masks"]["ridge_high"], 3)
     if not minimal:
         with (out_dir / "instances.json").open("w") as handle:
             json.dump(
@@ -1392,10 +1458,10 @@ def write_outputs(
     return summary
 
 
-def write_crops(gray: NDArray[Any], result: dict[str, Any], crops_dir: Path) -> None:
+def write_crops(image: NDArray[Any], result: dict[str, Any], crops_dir: Path) -> None:
     crops_dir.mkdir(exist_ok=True)
-    rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
-    height, width = gray.shape
+    rgb = as_rgb(image)
+    height, width = image.shape[:2]
     for inst in result["instances"]:
         x, y, w, h = inst.bbox_xywh
         margin = 12
@@ -1489,23 +1555,44 @@ def parse_args() -> argparse.Namespace:
         help="Per image, write only original.png, overlay.png and candidate_pixels.png.",
     )
     parser.add_argument(
+        "--stain",
+        choices=STAINS,
+        default="grayscale",
+        help="grayscale: unstained 20x phase-contrast images (default). "
+        "silver: silver-stained 40x bright-field color images.",
+    )
+    parser.add_argument(
+        "--method",
+        choices=METHODS,
+        default="standard",
+        help="Grayscale only. standard: count each connected mass (default). traced: follow "
+        "each tail through crossings, for crowded images with bright halos. Experimental.",
+    )
+    parser.add_argument(
         "--magnification",
         type=float,
-        default=REFERENCE_MAGNIFICATION,
-        help=f"Objective magnification of the inputs (default {REFERENCE_MAGNIFICATION:g}, "
-        "the magnification the settings were tuned on).",
+        default=None,
+        help=f"Objective magnification of grayscale inputs (default {REFERENCE_MAGNIFICATION:g}, "
+        "the magnification the settings were tuned on). Silver stain is 40x only.",
     )
     parser.add_argument(
         "--magnification-from-filename",
         action="store_true",
-        help="Use a '_<N>x_' token in a file name (e.g. caput_40x_0019) when present, "
-        "otherwise --magnification.",
+        help="Grayscale only: use a '_<N>x_' token in a file name (e.g. caput_40x_0019) "
+        "when present, otherwise --magnification.",
     )
     parser.add_argument(
         "--preview-only",
         action="store_true",
         help="Do not count. Write an 8-bit preview.png and thumb.png per image "
         "(for the desktop app).",
+    )
+    parser.add_argument(
+        "--preview-long-side",
+        type=int,
+        default=PREVIEW_LONG_SIDE,
+        help="Longest side of preview.png in pixels, at most the image's own "
+        f"(default {PREVIEW_LONG_SIDE}).",
     )
     parser.add_argument(
         "--json-progress",
@@ -1535,14 +1622,15 @@ def plan_outputs(inputs: list[Path], output_root: Path) -> list[tuple[Path, Path
     return planned
 
 
-def write_preview(gray: NDArray[Any], path: Path, long_side: int = PREVIEW_LONG_SIDE) -> None:
-    height, width = gray.shape
+def write_preview(image: NDArray[Any], path: Path, long_side: int = PREVIEW_LONG_SIDE) -> None:
+    """Downscaled copy of a grayscale or RGB image."""
+    height, width = image.shape[:2]
     scale = long_side / max(height, width)
     if scale < 1:
         size = (round(width * scale), round(height * scale))
-        gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(gray).save(path)
+    Image.fromarray(image).save(path)
 
 
 def emit(event: dict[str, Any]) -> None:
@@ -1552,6 +1640,19 @@ def emit(event: dict[str, Any]) -> None:
 
 def main() -> None:
     args = parse_args()
+    silver = args.stain == "silver"
+    if silver and args.magnification not in (None, 40.0):
+        raise SystemExit("--stain silver supports 40x images only; leave out --magnification.")
+    if silver and args.magnification_from_filename:
+        raise SystemExit("--magnification-from-filename applies to grayscale images only.")
+    traced = args.method == "traced"
+    if silver and traced:
+        raise SystemExit("--method traced applies to grayscale images only.")
+    if silver:
+        # Imported here: silver_stain builds on this module.
+        from .silver_stain import analyze_silver, draw_scale_for
+    if traced:
+        from .tail_tracing import analyze_traced
     output_root = args.output_root
     if output_root.exists():
         if not args.overwrite:
@@ -1566,7 +1667,7 @@ def main() -> None:
         emit({"event": "start", "total": total, "preview_only": args.preview_only})
     rows = []
     for index, (image_path, out_dir, name) in enumerate(planned, start=1):
-        gray = load_gray(image_path)
+        image = load_rgb(image_path) if silver else load_gray(image_path)
         image_event: dict[str, Any] = {
             "event": "image",
             "index": index,
@@ -1575,10 +1676,10 @@ def main() -> None:
             "image": str(image_path.resolve()),
         }
         if args.preview_only:
-            write_preview(gray, out_dir / "preview.png")
-            write_preview(gray, out_dir / "thumb.png", THUMB_LONG_SIDE)
+            write_preview(image, out_dir / "preview.png", args.preview_long_side)
+            write_preview(image, out_dir / "thumb.png", THUMB_LONG_SIDE)
             if args.json_progress:
-                height, width = gray.shape
+                height, width = image.shape[:2]
                 folder = out_dir.resolve()
                 emit(
                     {
@@ -1593,11 +1694,16 @@ def main() -> None:
                 print(f"{name}: preview written")
             continue
 
-        magnification = args.magnification
-        if args.magnification_from_filename:
-            magnification = magnification_from_name(image_path.name) or magnification
-        result = analyze_image(gray, settings_for_magnification(magnification))
-        summary = write_outputs(image_path, gray, result, out_dir, minimal=args.minimal)
+        if silver:
+            result = analyze_silver(image)
+            result["draw_scale"] = draw_scale_for(image)
+        else:
+            magnification = args.magnification or REFERENCE_MAGNIFICATION
+            if args.magnification_from_filename:
+                magnification = magnification_from_name(image_path.name) or magnification
+            analyze = analyze_traced if traced else analyze_image
+            result = analyze(image, settings_for_magnification(magnification))
+        summary = write_outputs(image_path, image, result, out_dir, minimal=args.minimal)
         rows.append(summary)
         if args.json_progress:
             folder = out_dir.resolve()
@@ -1611,12 +1717,12 @@ def main() -> None:
                 }
             )
         else:
+            faint = "" if silver else f"; {summary['barely_visible']} barely visible"
             print(
                 f"{name}: {summary['total_sperm']} sperm "
                 f"({summary['intact']} intact, {summary['tailless']} tail-less, "
                 f"{summary['headless']} head-less; "
-                f"{summary['total_heads']} heads, {summary['total_tails']} tails; "
-                f"{summary['barely_visible']} barely visible)"
+                f"{summary['total_heads']} heads, {summary['total_tails']} tails{faint})"
             )
 
     if args.preview_only:

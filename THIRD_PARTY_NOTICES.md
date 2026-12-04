@@ -2,7 +2,7 @@
 
 EyeSpySC is MIT-licensed (see `LICENSE`). The release package contains two
 programs: the desktop app, `/usr/bin/eyespysc-desktop`, and the counting
-command, `/usr/bin/eyespysc`.
+command, `/usr/bin/eyespysc`. On a Mac, both are inside `EyeSpySC.app/Contents/MacOS/`.
 
 ## Counting command (`/usr/bin/eyespysc`)
 
@@ -35,7 +35,8 @@ Apache-2.0 dual-licensed). The bundled web interface includes React and
 React DOM 18.3.1 (MIT) and the Tauri JavaScript API and dialog plugin
 (MIT or Apache-2.0), at the versions in `desktop/package-lock.json`. The app
 uses the system WebKitGTK and GTK libraries (LGPL), which `apt` installs as
-package dependencies; they are not bundled. The house-style CSS and the
+package dependencies; they are not bundled. The Mac app uses the WebKit that is part of
+macOS. The house-style CSS and the
 title-bar and folder-opener code are adapted from Missus Tom, a Yan Lab project
 (MIT).
 

@@ -2,7 +2,7 @@
 
 Human runbook. Follows `/home/kyle/Desktop/Adam/SOFTWARE_RELEASE_STANDARD.md`
 section 9. Releases are built only by GitHub Actions
-(`.github/workflows/release-linux.yml`) from an annotated tag on a commit that
+(`.github/workflows/release.yml`) from an annotated tag on a commit that
 already passed CI. Never upload a locally built package.
 
 ```bash
@@ -21,8 +21,6 @@ scripts/smoke-packaged-cli.sh backend/dist/sidecars/eyespysc-cli-x86_64-unknown-
   "$(git rev-parse HEAD)"
 (cd desktop && npm run tauri:release)   # deb under desktop/src-tauri/target/.../bundle/deb
 # Manual GUI check: choose a folder, browse, Count sperm, browse overlays
-# Or run the release build job on GitHub without publishing:
-gh workflow run release-linux.yml --ref main
 
 # 2. Pick the version
 git fetch origin --tags
@@ -37,6 +35,10 @@ git commit -m "EyeSpySC v0.1.0-rc.1: <short title>"
 git push origin main
 gh run list --branch main --limit 3      # wait for CI on this exact commit
 
+# Build and check Linux and both Macs on GitHub without publishing. Mac builds cannot be
+# tried locally, and a failed tag cannot be reused, so do this before tagging.
+gh workflow run release.yml --ref main
+
 # 4. Tag the exact commit CI approved
 git tag -a v0.1.0-rc.1 <commit-sha> -m "EyeSpySC v0.1.0-rc.1: <short title>"
 git push origin v0.1.0-rc.1
@@ -44,9 +46,14 @@ gh run watch                             # release workflow
 gh release view v0.1.0-rc.1
 ```
 
-The release is one ZIP, `EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip`,
-containing `eyespysc_<version>_linux-x86_64.deb`, `SHA256SUMS`, and
-`installation.md`. Versions containing `-` are published as prereleases.
+Every release has one ZIP per platform, and is published only if all of them build:
+
+- `EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip` (a `.deb`)
+- `EyeSpySC_ver<version>_macOS_Apple-Silicon.zip` (a `.dmg`)
+- `EyeSpySC_ver<version>_macOS_Intel.zip` (a `.dmg`)
+
+Each also holds `SHA256SUMS` and `installation.md`. The Mac app is signed ad hoc, not
+notarized, so users approve it once in System Settings. Versions containing `-` are published as prereleases.
 
 | Situation | Tag |
 |---|---|

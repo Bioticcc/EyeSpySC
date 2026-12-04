@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import logo from "../assets/logo.svg";
 import {
   closeMainWindow,
+  IS_MAC,
   isDesktopShell,
   isMainWindowMaximized,
   minimizeMainWindow,
@@ -17,7 +18,7 @@ export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
-    if (!isDesktopShell()) return;
+    if (!isDesktopShell() || IS_MAC) return;
     let live = true;
     const sync = async () => {
       const next = await isMainWindowMaximized();
@@ -39,7 +40,7 @@ export function TitleBar() {
     };
   }, []);
 
-  if (!isDesktopShell()) return null;
+  if (!isDesktopShell() || IS_MAC) return null;
 
   const drag = (event: React.MouseEvent) => {
     if (event.button !== 0) return;
