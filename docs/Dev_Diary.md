@@ -324,3 +324,100 @@ checked against those marks. On the Hand count page a right click now marks a ce
 - Control-click on a Mac is a right click, and the left-click handler ignores it.
 - Undo now restores the counts as well as the points, so it also takes back "No sperm" and
   clearing a typed count.
+
+## 2026-12-07: Crossing directions from fitted curves (not adopted)
+
+A reader of the user's r/bioinformatics post suggested turning the skeleton into curves
+before joining branches at crossings by direction. Tail tracing joins the two ends at a
+crossing that turn least, measuring each end's direction from its tip to the point 30 px
+inside. Thinning bends the last pixels toward the crossing, so a fitted line or curve that
+skips them might measure better.
+
+**Method.** Tangles of known content: 10 to 60 real isolated sperm masks pasted at random
+angles into a 2048×1536 frame, 6 frames per density, 3 seeds. Each traced tail was checked
+against the masks it ran along. A wrong join is a tail that moves from one sperm to
+another at a crossing. Variants: a least-squares line or a quadratic through the end,
+skipping 0, 5 or 10 px. The 7 hand-counted caput images of the 2026 crowded set were the
+real-image check.
+
+**Result.** No variant beat the current direction by more than the spread between seeds:
+8.0 wrong joins per 100 sperm now, 7.5 to 9.0 with fitted ends, count error about 3.4% for
+all. On the 7 caput images the average error went from 8.2% to between 7.4% and 8.5%, about
+one sperm per image either way. Tracing already merges short pieces near a crossing into it,
+so the bent pixels rarely reach the direction estimate.
+
+Checking every join at 30 to 60 sperm per frame (3,891 joins) showed where errors come from:
+84% are right; 438 are where two sperm lie along each other and thin into one shared
+stretch, with no crossing to decide; 84 are a direction picking the wrong partner; 84 are a
+sperm that ends at a crossing being continued into another; 13 come from the order in which
+crossings are decided. So searching for the smoothest whole path, another suggestion, would
+have little to fix here. Side-by-side sperm are the larger target. The tangles have no
+heads or halos, so they test the joining step only.
+
+**Decision.** Keep the current direction estimate.
+
+## 2026-12-07: Sperm types on the Hand count page
+
+The lab's rule counts intact sperm + the larger of loose heads and tails with no head, so a
+click that only says "sperm" cannot be checked against it, or used to score heads and tails
+separately. A left click now marks an intact sperm, Shift+click a loose head, and Ctrl+click
+a tail with no head. On a Mac Control-click is already a right click, so there it is
+Option-click.
+
+- New point types `intact`, `tailless` and `headless`, and count columns `hand_intact`,
+  `hand_tailless` and `hand_headless`. `hand_count` stays the image's total sperm, now by the
+  rule, so files from rc.8 and older still mean the same thing.
+- Points of type `sperm` from older files keep that type. They show in yellow and count toward
+  the total, and are never given a type: nobody recorded one.
+- Once an image has a typed sperm, a type it has none of is saved as 0. Removing its last
+  typed sperm makes it not counted again, not "0 sperm".
+- Cells are orange squares now, because the blue for tails with no head was too close to
+  their old color.
+- Point rows of a type this version does not know are kept when the file is saved.
+
+## 2026-12-09: A stricter line mask, from a tuning study on 30 hand-counted images
+
+**Hand counts.** 30 images were counted with the typed clicks:
+- 15 CD1 images with bright halos: 8 caput and 7 testis (TS).
+- 15 older weak-halo images: 6 caput, 4 cauda and 5 testis.
+- In all: 1,248 objects, which the rule turns into 1,179 sperm.
+
+The set was split into two halves of 15 before counting, and each half has every group. Each image keeps its current automatic method. Scoring is by position: heads match within 30 px, and tails with no head within 25 px of the tail. The objective was the mean per-image object error: (missed + extra) ÷ clicked.
+
+**Study** (local files only: `outputs/tuning_2026-12-07/REPORT.md`):
+- **Sweep:** each of 91 settings alone at six values.
+- **Tuning:** the key settings were tuned on one half and tested on the other, both ways, then retuned on all 30.
+
+**Results:**
+- **Biggest single gains:** `min_tail_straightness`, `ridge_low_k`, `loose_min_aspect`, `tail_end_halo` and `min_tail`, each 7 to 9% of the error.
+- **No effect:** 20 settings change nothing at any value tried.
+- **Fragile settings:** `min_local_straightness` and `max_tail_halfwidth` cost about 21% when moved the wrong way.
+- **The full retune** cut the object error from 72% to 44%, mostly by removing false objects on the TS images. But it also halved the CD1 caput counts. Every tracing-only filter trades caput sperm for fewer TS false objects, so none of them was adopted.
+
+**Change kept.** Only the two line-mask settings helped on both halves and in almost every image group, and each fold found one of them on its own:
+- `ridge_low_k` 2.1 → 3.36: a higher low hysteresis threshold.
+- `ridge_close_px` 5 → 3: a smaller closing.
+
+Both affect the standard method and tracing.
+
+| Check | Before | After |
+|---|---|---|
+| Lab hand counts, 7 CD1 caput images (mean error) | 8.2% | 6.8% |
+| Supervisor sheet, 12 review images (mean accuracy) | 88.6% | 89.9% |
+| Supervisor sheet: images inside the bounds | 4 | 6 |
+| The 30 hand-counted images (mean count error) | 25.5% | 19.7% |
+
+A larger `ridge_low_k` of 4.37 did better only on the 30 tuning images, so it was not kept.
+
+**Effect on counts:**
+- Old cauda totals rise 23%. The dense frames no longer merge into one overlap mass: on `cauda_0037`, the count goes from 77 to 129 against a hand count of 168. Most of the new sperm there are tails with no head, though, so missed heads now limit those images.
+- Old testis totals fall 7%, and CD1 TS totals fall 6%.
+- Caput totals barely move.
+
+**Other checks:**
+- The automatic method choice is unchanged on all 189 test images.
+- ZhengTest: 10 of 12 images give the same count with both thinning methods; `M3O4_0003` and `caput_0016` differ by one head each.
+
+New regression baseline: `outputs/runFull_2026-12-09/`.
+
+**Open.** The TS false objects (about as many as real ones) are a debris and cell problem, not a threshold one.

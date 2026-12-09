@@ -11,7 +11,7 @@ git remote -v && gh auth status && ssh -T git@github.com
 
 # 1. Test
 ./scripts/check.sh
-# Regression: counts must equal outputs/runFull_2026-11-04/summary.csv unless meant to change
+# Regression: counts must equal outputs/runFull_2026-12-09/summary.csv unless meant to change
 backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
   --minimal --magnification-from-filename --method standard
 

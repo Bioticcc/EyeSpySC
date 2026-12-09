@@ -86,11 +86,11 @@ class Settings:
     # Hysteresis thresholds in robust-sigma units of the ridge response
     # (median + k * MAD). Background pixels dominate both statistics, so the
     # thresholds do not drift with how many sperm or how much debris is present.
-    ridge_low_k: float = 2.1
+    ridge_low_k: float = 3.36
     ridge_high_k: float = 21.0
     # Tails with no pixel reaching ridge_high_k but one reaching this are barely visible.
     ridge_faint_high_k: float = 10.0
-    ridge_close_px: int = 5
+    ridge_close_px: int = 3
     head_dark_noise_k: float = 5.0
     head_core_px: int = 7  # opening diameter; strips midpiece/tail, keeps head cores
     # Second, thinner pass for slender side-on heads. Accepted heads from both

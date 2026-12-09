@@ -4,7 +4,7 @@ import {
   clearPoints,
   clickMarks,
   COUNT_COLUMNS,
-  isLocked,
+  isTyped,
   KINDS,
   NEW_COUNT_FILE,
   NO_MARKS,
@@ -12,6 +12,8 @@ import {
   pointsPath,
   readMarks,
   setPoints,
+  totalSperm,
+  TYPED_SPERM,
   writeMarks,
   type Kind,
   type Marks,
@@ -33,14 +35,27 @@ import { message, plural } from "./text";
 type Item = { name: string; preview: string; thumb?: string; width: number; height: number };
 
 const ZOOMS = [1, 1.5, 2, 3, 4];
+// Control-click is a right click on a Mac, so a headless tail is Option-click there.
 const KIND_TEXT: Record<Kind, { button: string; what: string; plural: string }> = {
-  sperm: { button: "Left-click", what: "sperm", plural: "sperm" },
+  intact: { button: "Left-click", what: "intact sperm (head and tail)", plural: "intact sperm" },
+  tailless: { button: "Shift+click", what: "loose head (no tail)", plural: "loose heads" },
+  headless: { button: IS_MAC ? "Option-click" : "Ctrl+click", what: "tail with no head", plural: "tails with no head" },
+  sperm: { button: "Before rc.9", what: "sperm marked without a type", plural: "sperm without a type" },
   cell: { button: "Right-click", what: "non-sperm cell", plural: "cells" },
 };
+const RULE_TEXT = "Intact + the larger of loose heads and tails with no head";
+
+/** Which kind a left click marks, from the keys held. Null: not a left click on a Mac. */
+function leftClickKind(event: MouseEvent<HTMLDivElement>): Kind | null {
+  if (IS_MAC && event.ctrlKey) return null;
+  if (event.shiftKey) return "tailless";
+  if (IS_MAC ? event.altKey : event.ctrlKey) return "headless";
+  return "intact";
+}
 /** Clicking this close to a point, in screen pixels, removes it. */
 const REMOVE_REACH = 9;
 
-/** Count by hand: left-click sperm, right-click other cells. The CSV files keep both. */
+/** Count by hand: left-click sperm (Shift or Ctrl for broken ones), right-click other cells. */
 export function HandCountPage({ active }: { active: boolean }) {
   const [folder, setFolder] = useState("");
   const [csv, setCsv] = useState("");
@@ -114,7 +129,7 @@ export function HandCountPage({ active }: { active: boolean }) {
     setSavedAt("");
     setSaveFailed(false);
     setCsv(path);
-    const firstOpen = names.findIndex((name) => (saved.get(name) ?? NO_MARKS).counts.sperm === null);
+    const firstOpen = names.findIndex((name) => totalSperm((saved.get(name) ?? NO_MARKS).counts) === null);
     setCurrent(Math.max(firstOpen, 0));
   };
 
@@ -178,7 +193,8 @@ export function HandCountPage({ active }: { active: boolean }) {
     store(item.name, next);
   };
 
-  const setOwnCount = (kind: Kind, count: 0 | null) => change({ ...own, counts: { ...own.counts, [kind]: count } });
+  const setOwnCounts = (kinds: Kind[], count: 0 | null) =>
+    change({ ...own, counts: { ...own.counts, ...Object.fromEntries(kinds.map((kind) => [kind, count])) } });
 
   const undo = useCallback(() => {
     const past = item ? (history.get(item.name) ?? []) : [];
@@ -187,10 +203,9 @@ export function HandCountPage({ active }: { active: boolean }) {
     store(item.name, past[past.length - 1]);
   }, [history, item, store]);
 
-  const click = (event: MouseEvent<HTMLDivElement>, kind: Kind) => {
-    if (!ready || !item || !showPoints) return;
+  const click = (event: MouseEvent<HTMLDivElement>, kind: Kind | null) => {
     // Control-click is a right click on a Mac, and is handled as one.
-    if (kind === "sperm" && IS_MAC && event.ctrlKey) return;
+    if (!ready || !item || !showPoints || kind === null) return;
     const box = event.currentTarget.getBoundingClientRect();
     const perPixel = item.width / box.width;
     const at = { x: (event.clientX - box.left) * perPixel, y: (event.clientY - box.top) * perPixel };
@@ -245,14 +260,27 @@ export function HandCountPage({ active }: { active: boolean }) {
     else if (thumbBox.right > stripBox.right) strip.scrollLeft += thumbBox.right - stripBox.right;
   }, [current]);
 
-  const totals = KINDS.map((kind) => {
-    const counts = names.flatMap((name) => marks.get(name)?.counts[kind] ?? []);
-    return { kind, images: counts.length, total: counts.reduce((sum, count) => sum + count, 0) };
-  });
+  const allCounts = names.map((name) => (marks.get(name) ?? NO_MARKS).counts);
+  const sum = (values: (number | null)[]) => {
+    const counted = values.filter((value): value is number => value !== null);
+    return { images: counted.length, total: counted.reduce((all, value) => all + value, 0) };
+  };
+  const totals = [
+    { label: "sperm", ...sum(allCounts.map(totalSperm)) },
+    { label: "cells", ...sum(allCounts.map((counts) => counts.cell)) },
+  ];
+  // Types only, so a total is not repeated. Untyped sperm only if a file has some.
+  const typeTotals = KINDS.filter((kind) => kind !== "cell")
+    .map((kind) => ({ kind, total: sum(allCounts.map((counts) => counts[kind])).total }))
+    .filter(({ kind, total }) => kind !== "sperm" || total > 0);
   const badge = (name: string) => {
-    const { sperm, cell } = (marks.get(name) ?? NO_MARKS).counts;
+    const counts = (marks.get(name) ?? NO_MARKS).counts;
+    const sperm = totalSperm(counts);
+    const { cell } = counts;
     return { sperm, cell, text: sperm === null && cell === null ? "not counted" : `${sperm ?? "no count of"} sperm${cell === null ? "" : `, ${cell} cells`}` };
   };
+  const ownSperm = totalSperm(own.counts);
+  const shownKinds = KINDS.filter((kind) => kind !== "sperm" || own.counts.sperm !== null || own.points.some((point) => point.kind === "sperm"));
 
   return (
     <div className="page-stack count-page" hidden={!active}>
@@ -282,8 +310,9 @@ export function HandCountPage({ active }: { active: boolean }) {
         <section className="dropzone">
           <strong>Choose a folder of images</strong>
           <p>
-            Then left-click each sperm and right-click each cell that is not a sperm. The totals for
-            every image are saved to a CSV file as you go.
+            Then left-click each intact sperm, Shift+click each loose head, and{" "}
+            {KIND_TEXT.headless.button.toLowerCase()} each tail with no head. Right-click each cell
+            that is not a sperm. The totals for every image are saved to a CSV file as you go.
           </p>
           <p className="accepted-types">Accepted files: {ACCEPTED_TYPES_TEXT}.</p>
           <div className="dropzone-actions">
@@ -307,8 +336,9 @@ export function HandCountPage({ active }: { active: boolean }) {
               <strong>Where should the counts go?</strong>
               <p>
                 {plural(items.length, "image")} loaded. Use a CSV file you already have, or make a new one.
-                An existing file needs an <code>image</code> column. Sperm go in its <code>{COUNT_COLUMNS.sperm}</code>{" "}
-                column and other cells in <code>{COUNT_COLUMNS.cell}</code>. Nothing else in it changes.
+                An existing file needs an <code>image</code> column. Total sperm go in its{" "}
+                <code>{COUNT_COLUMNS.sperm}</code> column, each type in its own column, and other cells in{" "}
+                <code>{COUNT_COLUMNS.cell}</code>. Nothing else in it changes.
               </p>
               <div className="dropzone-actions">
                 <button className="button primary" type="button" onClick={() => void pickCsv(true)}>
@@ -349,7 +379,7 @@ export function HandCountPage({ active }: { active: boolean }) {
                 <div
                   className={showPoints ? "hand-canvas" : "hand-canvas locked"}
                   style={{ width: `${ZOOMS[zoom] * 100}%`, aspectRatio: `${item.width} / ${item.height}` }}
-                  onClick={(event) => click(event, "sperm")}
+                  onClick={(event) => click(event, leftClickKind(event))}
                   onContextMenu={(event) => click(event, "cell")}
                 >
                   <img
@@ -401,7 +431,7 @@ export function HandCountPage({ active }: { active: boolean }) {
           <aside className="side-panel">
             <section>
               <h2 className="side-heading">This image</h2>
-              {KINDS.map((kind) => (
+              {shownKinds.map((kind) => (
                 <div key={kind} className="hand-tally">
                   <i className={`hand-swatch ${kind}`} aria-hidden="true" />
                   <span>
@@ -411,16 +441,23 @@ export function HandCountPage({ active }: { active: boolean }) {
                   <strong title={own.counts[kind] === null ? "Not counted yet" : undefined}>{own.counts[kind] ?? "–"}</strong>
                 </div>
               ))}
+              <div className="hand-tally hand-total" title={RULE_TEXT}>
+                <span>
+                  <b>Total sperm</b>
+                  {RULE_TEXT.toLowerCase()}
+                </span>
+                <strong>{ownSperm ?? "–"}</strong>
+              </div>
               <p className="run-status">
                 {showPoints
-                  ? `Click a point again with the same button to remove it.${IS_MAC ? " On a trackpad, right-click with two fingers, or hold Control and click." : ""}`
+                  ? `Click a point again the same way to remove it.${IS_MAC ? " On a trackpad, right-click with two fingers, or hold Control and click." : ""}`
                   : "Show the points to keep counting."}
               </p>
-              {KINDS.filter((kind) => isLocked(own, kind)).map((kind) => (
+              {KINDS.filter((kind) => isTyped(own, kind)).map((kind) => (
                 <div key={kind} className="versus">
-                  The {kind} count is from the file and has no points.{" "}
-                  {KIND_TEXT[kind].button} is off so it is not replaced by accident.{" "}
-                  <button className="text-button" type="button" onClick={() => setOwnCount(kind, null)}>
+                  The count of {KIND_TEXT[kind].plural} is from the file and has no points.{" "}
+                  {kind === "sperm" ? "Marking sperm" : KIND_TEXT[kind].button} is off so it is not replaced by accident.{" "}
+                  <button className="text-button" type="button" onClick={() => setOwnCounts([kind], null)}>
                     Clear it and count again
                   </button>
                 </div>
@@ -432,20 +469,25 @@ export function HandCountPage({ active }: { active: boolean }) {
                 <button className="button secondary small" type="button" disabled={own.points.length === 0} onClick={() => change(clearPoints(own))}>
                   Clear
                 </button>
-                {KINDS.map((kind) => (
-                  <button key={kind} className="button secondary small" type="button" disabled={!ready || own.counts[kind] !== null} onClick={() => setOwnCount(kind, 0)}>
-                    No {KIND_TEXT[kind].plural}
-                  </button>
-                ))}
+                <button className="button secondary small" type="button" disabled={!ready || ownSperm !== null} onClick={() => setOwnCounts(TYPED_SPERM, 0)}>
+                  No sperm
+                </button>
+                <button className="button secondary small" type="button" disabled={!ready || own.counts.cell !== null} onClick={() => setOwnCounts(["cell"], 0)}>
+                  No cells
+                </button>
               </div>
             </section>
             <section>
               <h2 className="side-heading">All images</h2>
-              {totals.map(({ kind, images, total }) => (
-                <div key={kind} className="hand-totals">
-                  <div className="kv"><span>Images with {KIND_TEXT[kind].plural} counted</span><b>{images} of {items.length}</b></div>
-                  <div className="kv"><span>Total {KIND_TEXT[kind].plural}</span><b>{total}</b></div>
+              {totals.map(({ label, images, total }) => (
+                <div key={label} className="hand-totals">
+                  <div className="kv"><span>Images with {label} counted</span><b>{images} of {items.length}</b></div>
+                  <div className="kv"><span>Total {label}</span><b>{total}</b></div>
                   <div className="kv"><span>Mean per image</span><b>{images ? (total / images).toFixed(1) : "–"}</b></div>
+                  {label === "sperm" &&
+                    typeTotals.map(({ kind, total: typeTotal }) => (
+                      <div key={kind} className="kv hand-type-total"><span>{KIND_TEXT[kind].plural}</span><b>{typeTotal}</b></div>
+                    ))}
                 </div>
               ))}
             </section>

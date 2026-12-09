@@ -686,16 +686,44 @@
   text-align: center;
 }
 
-/* Cells differ from sperm in shape as well as color. */
+/* Sperm types use the overlay colors (INTACT_COLOR, TAILLESS_COLOR, HEADLESS_COLOR).
+   Cells differ from sperm in shape as well as color. Plain .hand-point is untyped sperm. */
+.hand-point.intact,
+.hand-swatch.intact {
+  background: rgb(0 220 90);
+}
+
+.hand-point.intact b {
+  color: rgb(0 220 90);
+}
+
+.hand-point.tailless,
+.hand-swatch.tailless {
+  background: rgb(230 70 230);
+}
+
+.hand-point.tailless b {
+  color: rgb(240 120 240);
+}
+
+.hand-point.headless,
+.hand-swatch.headless {
+  background: rgb(0 170 255);
+}
+
+.hand-point.headless b {
+  color: rgb(70 195 255);
+}
+
 .hand-point.cell,
 .hand-swatch.cell {
   border-radius: 1px;
-  background: #5ad1ff;
+  background: #ff9f1c;
 }
 
 .hand-point.cell b,
 .thumb b i {
-  color: #5ad1ff;
+  color: #ff9f1c;
   font-style: normal;
 }
 
@@ -705,8 +733,14 @@
   border: 1px solid #102b2b;
 }
 
-.hand-swatch.sperm {
+.hand-swatch.sperm,
+.hand-swatch.intact,
+.hand-swatch.tailless,
+.hand-swatch.headless {
   border-radius: 50%;
+}
+
+.hand-swatch.sperm {
   background: #ffd23f;
 }
 
@@ -734,10 +768,28 @@
 .hand-tally strong {
   color: var(--green-950);
   font-family: Georgia, serif;
-  font-size: 2.2rem;
+  font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   line-height: 1;
+}
+
+.hand-tally.hand-total {
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+
+.hand-tally.hand-total strong {
+  font-size: 2.2rem;
+}
+
+.hand-type-total span {
+  padding-left: 0.8rem;
+}
+
+.hand-type-total span::first-letter {
+  text-transform: uppercase;
 }
 
 .hand-totals + .hand-totals {

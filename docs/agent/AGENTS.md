@@ -42,9 +42,11 @@ validation status. Read it before changing behavior.
   (default in the CLI and the app) traces, then uses the standard method if tracing finds
   fewer than `AUTO_MIN_HEADS`. The standard method must not change when tracing does.
 - `desktop/src/HandCountPage.tsx` and `handCount.ts`: click-to-count page. It re-reads the
-  user's CSV before every save and must keep all other columns and rows. Left click marks
-  sperm (`hand_count`), right click other cells (`hand_cells`). An empty count means not
-  counted, 0 means none. The points are meant as training and test data for later
+  user's CSV before every save and must keep all other columns and rows. Left click marks an
+  intact sperm, Shift+click a loose head, Ctrl+click (Option on a Mac) a tail with no head
+  (`hand_intact`, `hand_tailless`, `hand_headless`); `hand_count` is the total by the lab's
+  rule. Right click marks other cells (`hand_cells`). Points of type `sperm` are from before
+  the types and stay untyped. An empty count means not counted, 0 means none. The points are meant as training and test data for later
   algorithms, so never lose or reinterpret them, and keep older files readable.
 - `backend/tests/test_sperm_count.py`: synthetic-image tests (no lab data).
 - `desktop/`: the Tauri 2 + React GUI. It runs the `eyespysc` CLI once per
@@ -63,12 +65,13 @@ make frontend-install   # desktop/node_modules
 make desktop-dev        # run the GUI from source
 ```
 
-Regression baseline (the 100 images from before `CD1_TS_CPS_20261202/` was added, standard
-method): the full test-image batch below must give a `summary.csv`
-with the same counts as `outputs/runFull_2026-11-04/summary.csv` (100 images) unless the
-change is meant to alter counts. Since rc.7 the file also has `method` and `edge_tails`
-columns. The default `--method auto` must give the same counts there too, all "standard",
-and all "traced" on `CD1_TS_CPS_20261202/`.
+Regression baseline (since rc.9): the full test-image batch below must give a `summary.csv`
+with the same counts as `outputs/runFull_2026-12-09/summary.csv` unless the change is meant
+to alter counts. That run covers every image in `inputsTest/`: the 100 older images and
+`CD1_TS_CPS_20261202/`, all with the standard method. `outputs/runFull_2026-11-04/` was the
+baseline up to rc.8 (100 images). The default `--method auto` must give the same counts on
+the 100 older images, all "standard", and all "traced" on `CD1_TS_CPS_20261202/`. Ignore
+macOS `._*` files when listing images by hand; they are not images.
 
 ```bash
 backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
@@ -106,7 +109,23 @@ input images.
   `EyeSpySC_Testing-Environment/` (section 11 and Appendix A). Lab data stays
   in this folder, git-ignored.
 
-## Status (2026-12-04, newest first)
+## Status (2026-12-09, newest first)
+
+- **v0.1.0-rc.9** adds typed clicks to the Hand count page (Shift+click loose head,
+  Ctrl+click or Option+click tail with no head). It also tightens the line mask: `ridge_low_k`
+  2.1 → 3.36 and `ridge_close_px` 5 → 3.
+  - The change comes from a tuning study on 30 hand-counted images
+    (`outputs/tuning_2026-12-07/REPORT.md`) and its CLI trial
+    (`outputs/ridge_trial_2026-12-09/RESULTS.md`).
+  - Results: the 7 lab caput images go from 8.2% to 6.8% error, the supervisor sheet from
+    88.6% to 89.9%, and the old cauda totals rise 23%.
+  - The study's tracing-only settings were **not** adopted: each one trades caput sperm for
+    fewer TS false objects.
+- **Hand-count set** `outputs/hand_count_set_2026-12-07/` (30 images, typed points, tune and
+  holdout halves). The developer counts 8–17% more than the supervisor and the lab on the
+  calibration images.
+- **Next:** TS false objects (debris and round cells, about as many as real objects), then
+  heads missed in dense cauda.
 
 - **The supervisor-side test of rc.5 is in.** It failed on crowded images (43.5% average
   error on 7 hand-counted caput images of `inputsTest/CD1_TS_CPS_20261202/`). All images
@@ -119,8 +138,8 @@ input images.
   sperm and every other cell in an image. No cell algorithm has been started.
 - **v0.1.0-rc.7** makes tail tracing the automatic default, as the user meant for rc.6, with
   an Automatic / On / Off setting, a tooltip, and Count again on the Grayscale page.
-- **Tail tracing** has 8.2% average error on
-  those 7 images. Testis images are unchecked and look unreliable. Results for both versions:
+- **Tail tracing** had 8.2% average error on
+  those 7 images (6.8% from rc.9). Testis images are unchecked and look unreliable. Results for both versions:
   `outputs/Sing_outputs/` (`statistics.txt`, `sperm_count_updated.csv`). "rc-6" there
   means `--method traced`, which the app only uses from rc.7 on.
 - **Hand count page.** The CSV logic is tested. The page has not been clicked through in a

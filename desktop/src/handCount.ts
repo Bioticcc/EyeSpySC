@@ -2,23 +2,55 @@
 // this file directly. Everything here takes and returns text: the page re-reads the file
 // before every change, so edits made elsewhere (other columns, other rows) are kept.
 
-/** What a point marks: a sperm (left click) or a cell that is not a sperm (right click). */
-export type Kind = "sperm" | "cell";
-export const KINDS: Kind[] = ["sperm", "cell"];
+/**
+ * What a point marks. A left click marks a sperm: plain for an intact one (head and tail),
+ * with Shift for a loose head (no tail), with Ctrl (Option on a Mac) for a tail with no head.
+ * A right click marks a cell that is not a sperm. "sperm" is a sperm marked before the three
+ * types existed (v0.1.0-rc.8 and older): it keeps that meaning and is never reassigned a type.
+ */
+export type Kind = "intact" | "tailless" | "headless" | "sperm" | "cell";
+export const KINDS: Kind[] = ["intact", "tailless", "headless", "sperm", "cell"];
+/** The sperm types a click can make now. */
+export const TYPED_SPERM: Kind[] = ["intact", "tailless", "headless"];
+const SPERM_KINDS: Kind[] = [...TYPED_SPERM, "sperm"];
 
 /** A marked sperm or cell, in pixels of the original image. */
 export type Point = { x: number; y: number; kind: Kind };
 
-/** One image's points and saved counts. A null count means not counted yet. */
+/**
+ * One image's points and saved counts. A null count means not counted yet. counts.sperm is
+ * the part of hand_count that no type explains: sperm counted before the types existed.
+ */
 export type Marks = { points: Point[]; counts: Record<Kind, number | null> };
-export const NO_MARKS: Marks = { points: [], counts: { sperm: null, cell: null } };
+export const NO_MARKS: Marks = {
+  points: [],
+  counts: { intact: null, tailless: null, headless: null, sperm: null, cell: null },
+};
 
-/** Sperm stay in hand_count, the column that files made before cells were added have. */
-export const COUNT_COLUMNS: Record<Kind, string> = { sperm: "hand_count", cell: "hand_cells" };
+/**
+ * hand_count is the image's total sperm, as files made before the types already have it.
+ * With types it is intact + the larger of loose heads and headless tails: the lab's rule,
+ * the same one EyeSpySC counts by. The type columns keep the parts.
+ */
+export const COUNT_COLUMNS: Record<Kind, string> = {
+  sperm: "hand_count",
+  intact: "hand_intact",
+  tailless: "hand_tailless",
+  headless: "hand_headless",
+  cell: "hand_cells",
+};
 const IMAGE_COLUMNS = ["image", "image_name", "filename", "file_name", "file", "source_file", "name"];
 const POINT_HEADER = ["image", "number", "x", "y", "type"];
 
-export const NEW_COUNT_FILE = `image,${COUNT_COLUMNS.sperm},${COUNT_COLUMNS.cell}\n`;
+const { sperm: total, intact, tailless, headless, cell } = COUNT_COLUMNS;
+export const NEW_COUNT_FILE = `image,${total},${intact},${tailless},${headless},${cell}\n`;
+
+/** Total sperm of one image by the lab's rule, or null if no sperm count is saved. */
+export function totalSperm(counts: Record<Kind, number | null>): number | null {
+  if (SPERM_KINDS.every((kind) => counts[kind] === null)) return null;
+  const value = (kind: Kind) => counts[kind] ?? 0;
+  return value("sperm") + value("intact") + Math.max(value("tailless"), value("headless"));
+}
 
 /** Points are kept beside the counts: counts.csv -> counts_points.csv. */
 export function pointsPath(countPath: string): string {
@@ -137,46 +169,57 @@ export function setCount(text: string, name: string, names: string[], kind: Kind
   return mark + toCsv(rows);
 }
 
-/** Files from before cells were added have no type: every point there is a sperm. */
-const kindOf = (row: string[]): Kind => (row[4]?.trim() === "cell" ? "cell" : "sperm");
+/** The type column of a points row. Files from before cells were added have none: sperm. */
+const typeOf = (row: string[]): string => row[4]?.trim() || "sperm";
+const isKind = (type: string): type is Kind => (KINDS as string[]).includes(type);
 
 export function readPoints(text: string, names: string[]): Map<string, Point[]> {
   const points = new Map<string, Point[]>();
   for (const row of parseCsv(text).slice(1)) {
     const name = matchImage(row[0] ?? "", names);
     const [x, y] = [Number(row[2]), Number(row[3])];
-    if (name === null || !row[2] || !row[3] || !Number.isFinite(x) || !Number.isFinite(y)) continue;
-    points.set(name, [...(points.get(name) ?? []), { x, y, kind: kindOf(row) }]);
+    const kind = typeOf(row);
+    if (name === null || !isKind(kind) || !row[2] || !row[3] || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+    points.set(name, [...(points.get(name) ?? []), { x, y, kind }]);
   }
   return points;
 }
 
-/** Points with the number shown beside each. Sperm and cells are numbered separately. */
+/** Points with the number shown beside each. Each type is numbered separately. */
 export function numbered(points: Point[]): (Point & { number: number })[] {
-  const last: Record<Kind, number> = { sperm: 0, cell: 0 };
+  const last: Record<Kind, number> = { intact: 0, tailless: 0, headless: 0, sperm: 0, cell: 0 };
   return points.map((point) => ({ ...point, number: (last[point.kind] += 1) }));
 }
 
+/** The points file with one image's points replaced. Rows of a type this version does not know are kept. */
 export function setPoints(text: string, name: string, names: string[], points: Point[]): string {
   const others = parseCsv(text)
     .slice(1)
-    .filter((row) => matchImage(row[0] ?? "", names) !== name)
-    .map((row) => [...row.slice(0, 4), kindOf(row)]);
+    .filter((row) => matchImage(row[0] ?? "", names) !== name || !isKind(typeOf(row)))
+    .map((row) => [...row.slice(0, 4), typeOf(row)]);
   const own = numbered(points).map(({ x, y, kind, number }) => [name, String(number), x.toFixed(1), y.toFixed(1), kind]);
   return toCsv([POINT_HEADER, ...others, ...own]);
 }
 
 /** Every image's marks, from the text of the two files. */
 export function readMarks(countText: string, pointText: string, names: string[]): Map<string, Marks> {
-  const counts = { sperm: readCounts(countText, names, "sperm"), cell: readCounts(countText, names, "cell") };
+  const columns = new Map(KINDS.map((kind) => [kind, readCounts(countText, names, kind)]));
   const points = readPoints(pointText, names);
   const marks = new Map<string, Marks>();
   for (const name of names) {
-    const own = { sperm: counts.sperm.get(name) ?? null, cell: counts.cell.get(name) ?? null };
+    const own = { ...NO_MARKS.counts };
+    for (const kind of KINDS) own[kind] = columns.get(kind)?.get(name) ?? null;
+    // hand_count holds the total. Only what the types do not explain is untyped sperm.
+    const total = own.sperm;
+    own.sperm = null;
+    if (total !== null) {
+      const typed = totalSperm(own);
+      own.sperm = typed === null ? total : total > typed ? total - typed : null;
+    }
     const all = points.get(name) ?? [];
     // If a count was edited elsewhere, that kind's points no longer describe it.
     const kept = all.filter(({ kind }) => own[kind] === all.filter((point) => point.kind === kind).length);
-    if (kept.length > 0 || own.sperm !== null || own.cell !== null) marks.set(name, { points: kept, counts: own });
+    if (kept.length > 0 || KINDS.some((kind) => own[kind] !== null)) marks.set(name, { points: kept, counts: own });
   }
   return marks;
 }
@@ -184,13 +227,25 @@ export function readMarks(countText: string, pointText: string, names: string[])
 /** Both files with one image's marks changed. */
 export function writeMarks(countText: string, pointText: string, name: string, names: string[], marks: Marks) {
   let counts = countText;
-  for (const kind of KINDS) counts = setCount(counts, name, names, kind, marks.counts[kind]);
+  // Once any type is counted, the image has been looked at for all three: none seen is 0.
+  const typed = TYPED_SPERM.some((kind) => marks.counts[kind] !== null);
+  for (const kind of TYPED_SPERM) counts = setCount(counts, name, names, kind, typed ? (marks.counts[kind] ?? 0) : null);
+  counts = setCount(counts, name, names, "sperm", totalSperm(marks.counts));
+  counts = setCount(counts, name, names, "cell", marks.counts.cell);
   return { counts, points: setPoints(pointText, name, names, marks.points) };
 }
 
-/** A count typed into the file has no points. Clicking must not replace it by accident. */
-export function isLocked(marks: Marks, kind: Kind): boolean {
+/** A count typed into the file has no points of its kind. */
+export function isTyped(marks: Marks, kind: Kind): boolean {
   return (marks.counts[kind] ?? 0) > 0 && !marks.points.some((point) => point.kind === kind);
+}
+
+/**
+ * Clicking must not replace a typed count by accident. An untyped sperm total from the file
+ * also stops every sperm click, since each one would be added on top of it.
+ */
+export function isLocked(marks: Marks, kind: Kind): boolean {
+  return isTyped(marks, kind) || (SPERM_KINDS.includes(kind) && isTyped(marks, "sperm"));
 }
 
 /** The marks after a click: removes a point of the same kind within reach, or adds one. */
@@ -200,14 +255,27 @@ export function clickMarks(marks: Marks, kind: Kind, at: { x: number; y: number 
   const hit = same[pointNear(same, at, reach)];
   const points = hit ? marks.points.filter((point) => point !== hit) : [...marks.points, { x: at.x, y: at.y, kind }];
   const count = points.filter((point) => point.kind === kind).length;
-  return { points, counts: { ...marks.counts, [kind]: count || null } };
+  const counts = { ...marks.counts, [kind]: count || null };
+  return { points, counts: TYPED_SPERM.includes(kind) ? uncountIfEmpty(counts, points) : counts };
 }
 
 /** The marks with every point removed. Counts that have no points are kept. */
 export function clearPoints(marks: Marks): Marks {
   const counts = { ...marks.counts };
   for (const { kind } of marks.points) counts[kind] = null;
-  return { points: [], counts };
+  const typed = marks.points.some(({ kind }) => TYPED_SPERM.includes(kind));
+  return { points: [], counts: typed ? uncountIfEmpty(counts, []) : counts };
+}
+
+/**
+ * A saved image keeps 0 for the types it has none of. Once its last typed sperm point is
+ * removed, those zeros would make it look counted with no sperm: it is not counted again.
+ */
+function uncountIfEmpty(counts: Record<Kind, number | null>, points: Point[]): Record<Kind, number | null> {
+  if (points.some(({ kind }) => TYPED_SPERM.includes(kind))) return counts;
+  const next = { ...counts };
+  for (const kind of TYPED_SPERM) if (next[kind] === 0) next[kind] = null;
+  return next;
 }
 
 /** Index of the point within reach of a click, nearest first, or -1. */

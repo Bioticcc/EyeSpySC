@@ -91,29 +91,42 @@ the setting after counting and press **Count again**: it saves to a new folder.
 
 1. Choose a folder of images, then a CSV file: a new one, or one you already have. An
    existing file needs an `image` column. Its other columns and rows are kept.
-2. **Left-click** a sperm. **Right-click** a cell that is not a sperm (on a Mac trackpad,
-   click with two fingers, or hold Control and click). Click a point again with the same
-   button to remove it.
+2. Mark each sperm by what is left of it, clicking on the head, or on the front end of a
+   tail with no head:
+   - **Left-click** an intact sperm (head and tail).
+   - **Shift+click** a loose head (no tail).
+   - **Ctrl+click** a tail with no head (**Option-click** on a Mac, where Control-click is a
+     right click).
+
+   **Right-click** a cell that is not a sperm (on a Mac trackpad, click with two fingers, or
+   hold Control and click). Click a point again the same way to remove it.
 3. If an image has none, press **No sperm** or **No cells** to save a 0. An empty count means
    nobody has counted it.
 4. Every click is saved. **Save** writes everything you changed again, if you want to be
    sure, and the line above it shows when the file was last saved.
 
 Undo is Ctrl+Z (⌘Z on a Mac), the arrow keys change image, and H or **Hidden** hides the
-points.
+points. The total follows the same rule as the counts EyeSpySC makes: intact + the larger of
+loose heads and tails with no head.
 
 | File | One row per | Columns the page writes |
 |---|---|---|
-| The CSV you chose, `<name>.csv` | image | `hand_count` (sperm), `hand_cells` (other cells) |
-| `<name>_points.csv`, made beside it | point | `image`, `number`, `x`, `y`, `type` (`sperm` or `cell`) |
+| The CSV you chose, `<name>.csv` | image | `hand_count` (total sperm), `hand_intact`, `hand_tailless` (loose heads), `hand_headless` (tails with no head), `hand_cells` (other cells) |
+| `<name>_points.csv`, made beside it | point | `image`, `number`, `x`, `y`, `type` (`intact`, `tailless`, `headless`, `sperm` or `cell`) |
 
 `x` and `y` are pixels of the original image, from its top-left corner. Keep the two files
-together, so you can stop and continue later. Files made before v0.1.0-rc.8 have no `type`:
-their points are sperm. Open files with cells in rc.8 or newer only, because older versions
-read every point as a sperm.
+together, so you can stop and continue later. Once an image has a typed sperm, a type it has
+none of is saved as 0.
+
+Older files keep working. Files made before v0.1.0-rc.8 have no `type`: their points are
+sperm. Sperm marked before the three types existed keep the type `sperm`, show in yellow, and
+still count toward `hand_count`. They are never given a type later. Open files with cells in
+rc.8 or newer only, and files with typed sperm in rc.9 or newer only: older versions read
+those points wrongly and rewrite them when they save.
 
 A count that was typed into the CSV has no points. Clicking for that kind is off on that
-image until you clear the count, so it is not replaced by accident.
+image until you clear the count, so it is not replaced by accident. A typed `hand_count` with
+no type columns turns off every sperm click, because each one would be added on top of it.
 
 Every run saves to a new folder, by default
 `~/EyeSpySC results/<folder name> <date time>/` ("Change…" picks another
@@ -194,7 +207,10 @@ was replaced rather than retuned.
    responds to thin dark lines. A hysteresis threshold keeps faint tail
    stretches only when they connect to strong ones. Thresholds are expressed
    as median + k·MAD of the ridge response, so they do not drift with sperm
-   density or debris load. A small closing bridges 1–3 px gaps.
+   density or debris load. A small closing (3 px) bridges single-pixel gaps.
+   The low threshold (k = 3.36) and the closing were set in v0.1.0-rc.9 from 30
+   hand-counted images. Together they keep neighboring sperm in dense frames from
+   merging into one mass.
 3. **Dark blobs.** Pixels at least 5 noise-sigmas darker than the background
    are candidate heads, midpieces, or debris.
 4. **Sperm masses.** These are connected components of (ridge ∪ dark blob).
@@ -305,8 +321,9 @@ An image with only a few sperm also gets the standard method, which handles thos
    is reported (`edge_tails`) but not counted, because its head is probably outside.
 
 **Validation status.** On the 7 hand-counted caput images of a crowded set, the average
-error per image is 8.2%, against 43.5% for the standard method in v0.1.0-rc.5. One of the 7
-was used to choose settings. Without it the error is 8.8%. On the 12 weak-halo review images
+error per image is 6.8% in v0.1.0-rc.9 (8.2% in rc.7 and rc.8), against 43.5% for the
+standard method in v0.1.0-rc.5. One of the 7 was used to choose settings. Without it the
+error was 8.8% in rc.7. On the 12 weak-halo review images
 tracing is worse than the standard method (17.1% against 11.4% outside the reference range).
 **Testis images have no reference counts.** By eye, debris there is often counted as
 tail-less heads and many real heads are missed. Totals are more reliable than the split
@@ -589,8 +606,9 @@ hand labels of individual heads, with the sheet used only to measure the result.
 | The same plus barely visible | 281 | 4.00 | 0.90 | 4/12 |
 | Heads only (the count before these categories) | 126 | 10.58 | 0.61 | 2/12 |
 
-Total sperm under the rule comes to 228, between the batch bounds of 194 and 251,
-and falls inside the bounds on 4 of the 12 images. It is too high on five
+The figures in this paragraph and the table are for v0.1.0-rc.6 to rc.8; see
+"Tuning against hand counts" below for rc.9. Total sperm under the rule comes to 228,
+between the batch bounds of 194 and 251, and falls inside the bounds on 4 of the 12 images. It is too high on five
 (`caput_0014`, `caput_0026`, `testis_0008`, `M3O4_0003`, `testis_0007`), by 1 to 4,
 and too low on three (`caput_0016`, `testis_0003` from 20240819, `caput_0023`).
 
@@ -607,10 +625,31 @@ developer, are in `validation/provisional_counts_2026-10-28.csv` (the only
 lab-data file committed to this repository). They total 182, against 126 for the
 head-only count the algorithm used on that date.
 
-**Thinning implementation (ZhengTest).** On the same 12 images (2026-11-04),
-OpenCV-contrib's `cv2.ximgproc.thinning` gave the same counts as the numpy
-Zhang–Suen used here on 11 images and one more on `M3O4_0003` (12 against 11),
-and heads moved on two images (`docs/Dev_Diary.md`). The numpy version stays.
+**Tuning against hand counts (v0.1.0-rc.9, 2026-12-09).** The developer
+counted 30 images by type and position:
+- 15 CD1 images with bright halos: 8 caput and 7 TS.
+- 15 older weak-halo images: caput, cauda and testis.
+
+Every setting was swept, then tuned on one half and tested on the other. Only the
+two line-mask settings above improved both halves. The other settings that scored
+well traded caput sperm for fewer false objects on the TS images, and were left
+unchanged (`docs/Dev_Diary.md`, 2026-12-09).
+
+With the new line mask:
+- **Supervisor's 12 review images:** mean accuracy against the bounds goes from
+  88.6% to 89.9%, and the count falls inside the bounds on 6 images instead of 4.
+  The rule total is 229.
+- **Lab's 7 crowded caput images:** average error goes from 8.2% to 6.8%.
+- **Dense cauda frames:** totals rise by about a quarter and come closer to hand
+  counts, but many of their heads are still missed.
+- **TS testis images:** about as many false objects as real ones, mostly debris.
+
+**Thinning implementation (ZhengTest).** On the same 12 images, OpenCV-contrib's
+`cv2.ximgproc.thinning` and the numpy Zhang–Suen used here give the same count:
+- 2026-11-04: on 11 images; `M3O4_0003` got one more with contrib.
+- v0.1.0-rc.9: on 10 images; `M3O4_0003` and `caput_0016` differ by one head each.
+
+The numpy version stays.
 `scripts/zheng-test.sh` repeats the comparison and must be rerun after the
 algorithm is re-tuned against the reference counts.
 
