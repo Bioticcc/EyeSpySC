@@ -461,3 +461,39 @@ regression run matches `outputs/runFull_2026-12-09/` on all 189 images.
 `instances.json`, and a row in the app's panel and batch table. Study files, labels and
 scripts are in `outputs/cells_2026-12-09/`.
 
+## 2026-12-21: Live/dead counting
+
+A third pipeline, `live_dead.py`, for the lab's 20x live/dead fluorescence images (live green,
+dead red). The batch has 148 fields, each as a merged image and one file per color. The merged
+image is exactly the sum of the other two, so only it is read.
+
+**User decisions.** Count anything head-shaped that can be told from the black background,
+however dim. A head in both colors takes the stronger one. Hand marks come after the lab
+has tried the first version.
+
+**Method.** Brightness peaks per color, outlined at half their own peak, then kept by shape.
+Chosen by eye from fields and from contact sheets of randomly drawn counted and rejected
+spots, in every sample type. There are no reference counts, so no accuracy is known.
+
+**Findings.**
+- Outlining at half the peak puts nearly all heads in one tight size group, 8-12 x 5-8 px.
+- Elongation separates heads from the rest best: heads are 1.3-1.7 times as long as wide, dim
+  testis spots mostly under 1.2.
+- A blurred head and a round cell can have the same size. Smooth fading and low brightness tell
+  them apart, because blur spreads the light.
+- Bright testis heads saturate and look cell-sized at half peak, so those are outlined near
+  full brightness.
+- Dropping every dim spot near a bright head also removed real heads. Only dim, round spots on
+  the tail of a lone sperm are dropped.
+
+**Result.** 25,481 heads, 45.0% live. By sample: TS 78%, TS_cent_up 67%, TS_cent_bottom 86%,
+CaputS 27%, CaputS_cent_up 20%, CaputS_cent_bottom 16%, CaudaS 41%, CdS_cent 39%.
+
+**Known errors.** Dim cells and granules in testis counted as live, tight clumps undercounted,
+some elongated nuclei counted as dead sperm.
+
+Grayscale counts match `outputs/runFull_2026-12-09/` on all 189 images.
+
+**Hand marks.** The Hand count page can now mark live and dead sperm, so the lab can make the
+reference. It loads live/dead folders like the counter does, one image per field: before, it
+would have shown each field three times and stopped at a broken single-color file.

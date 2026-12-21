@@ -7,12 +7,21 @@
  * with Shift for a loose head (no tail), with Ctrl (Option on a Mac) for a tail with no head.
  * A right click marks a cell that is not a sperm. "sperm" is a sperm marked before the three
  * types existed (v0.1.0-rc.8 and older): it keeps that meaning and is never reassigned a type.
+ * On live/dead images a left click marks a live sperm, and with Shift a dead one.
  */
-export type Kind = "intact" | "tailless" | "headless" | "sperm" | "cell";
-export const KINDS: Kind[] = ["intact", "tailless", "headless", "sperm", "cell"];
+export type Kind = "intact" | "tailless" | "headless" | "live" | "dead" | "sperm" | "cell";
+export const KINDS: Kind[] = ["intact", "tailless", "headless", "live", "dead", "sperm", "cell"];
+
+/** What the sperm on an image are marked by. An image uses one of the two, never both. */
+export type Scheme = "parts" | "livedead";
 /** The sperm types a click can make now. */
-export const TYPED_SPERM: Kind[] = ["intact", "tailless", "headless"];
-const SPERM_KINDS: Kind[] = [...TYPED_SPERM, "sperm"];
+export const SCHEME_KINDS: Record<Scheme, Kind[]> = {
+  parts: ["intact", "tailless", "headless"],
+  livedead: ["live", "dead"],
+};
+const SCHEMES = Object.keys(SCHEME_KINDS) as Scheme[];
+const SPERM_KINDS: Kind[] = [...SCHEMES.flatMap((scheme) => SCHEME_KINDS[scheme]), "sperm"];
+const schemeOf = (kind: Kind) => SCHEMES.find((scheme) => SCHEME_KINDS[scheme].includes(kind));
 
 /** A marked sperm or cell, in pixels of the original image. */
 export type Point = { x: number; y: number; kind: Kind };
@@ -24,32 +33,36 @@ export type Point = { x: number; y: number; kind: Kind };
 export type Marks = { points: Point[]; counts: Record<Kind, number | null> };
 export const NO_MARKS: Marks = {
   points: [],
-  counts: { intact: null, tailless: null, headless: null, sperm: null, cell: null },
+  counts: { intact: null, tailless: null, headless: null, live: null, dead: null, sperm: null, cell: null },
 };
 
 /**
  * hand_count is the image's total sperm, as files made before the types already have it.
  * With types it is intact + the larger of loose heads and headless tails: the lab's rule,
- * the same one EyeSpySC counts by. The type columns keep the parts.
+ * the same one EyeSpySC counts by. On live/dead images it is live + dead. The type columns
+ * keep the parts.
  */
 export const COUNT_COLUMNS: Record<Kind, string> = {
   sperm: "hand_count",
   intact: "hand_intact",
   tailless: "hand_tailless",
   headless: "hand_headless",
+  live: "hand_live",
+  dead: "hand_dead",
   cell: "hand_cells",
 };
 const IMAGE_COLUMNS = ["image", "image_name", "filename", "file_name", "file", "source_file", "name"];
 const POINT_HEADER = ["image", "number", "x", "y", "type"];
 
 const { sperm: total, intact, tailless, headless, cell } = COUNT_COLUMNS;
+// The live and dead columns are added when the first one is marked.
 export const NEW_COUNT_FILE = `image,${total},${intact},${tailless},${headless},${cell}\n`;
 
 /** Total sperm of one image by the lab's rule, or null if no sperm count is saved. */
 export function totalSperm(counts: Record<Kind, number | null>): number | null {
   if (SPERM_KINDS.every((kind) => counts[kind] === null)) return null;
   const value = (kind: Kind) => counts[kind] ?? 0;
-  return value("sperm") + value("intact") + Math.max(value("tailless"), value("headless"));
+  return value("sperm") + value("intact") + Math.max(value("tailless"), value("headless")) + value("live") + value("dead");
 }
 
 /** Points are kept beside the counts: counts.csv -> counts_points.csv. */
@@ -187,7 +200,7 @@ export function readPoints(text: string, names: string[]): Map<string, Point[]> 
 
 /** Points with the number shown beside each. Each type is numbered separately. */
 export function numbered(points: Point[]): (Point & { number: number })[] {
-  const last: Record<Kind, number> = { intact: 0, tailless: 0, headless: 0, sperm: 0, cell: 0 };
+  const last: Record<Kind, number> = { intact: 0, tailless: 0, headless: 0, live: 0, dead: 0, sperm: 0, cell: 0 };
   return points.map((point) => ({ ...point, number: (last[point.kind] += 1) }));
 }
 
@@ -227,9 +240,12 @@ export function readMarks(countText: string, pointText: string, names: string[])
 /** Both files with one image's marks changed. */
 export function writeMarks(countText: string, pointText: string, name: string, names: string[], marks: Marks) {
   let counts = countText;
-  // Once any type is counted, the image has been looked at for all three: none seen is 0.
-  const typed = TYPED_SPERM.some((kind) => marks.counts[kind] !== null);
-  for (const kind of TYPED_SPERM) counts = setCount(counts, name, names, kind, typed ? (marks.counts[kind] ?? 0) : null);
+  for (const scheme of SCHEMES) {
+    // Once any type is counted, the image has been looked at for all of them: none seen is 0.
+    const kinds = SCHEME_KINDS[scheme];
+    const typed = kinds.some((kind) => marks.counts[kind] !== null);
+    for (const kind of kinds) counts = setCount(counts, name, names, kind, typed ? (marks.counts[kind] ?? 0) : null);
+  }
   counts = setCount(counts, name, names, "sperm", totalSperm(marks.counts));
   counts = setCount(counts, name, names, "cell", marks.counts.cell);
   return { counts, points: setPoints(pointText, name, names, marks.points) };
@@ -240,11 +256,18 @@ export function isTyped(marks: Marks, kind: Kind): boolean {
   return (marks.counts[kind] ?? 0) > 0 && !marks.points.some((point) => point.kind === kind);
 }
 
+/** Whether the image's sperm are already marked by the other scheme: marking them again would count them twice. */
+export function markedOtherwise(marks: Marks, scheme: Scheme): boolean {
+  return SCHEMES.some((other) => other !== scheme && SCHEME_KINDS[other].some((kind) => (marks.counts[kind] ?? 0) > 0));
+}
+
 /**
  * Clicking must not replace a typed count by accident. An untyped sperm total from the file
  * also stops every sperm click, since each one would be added on top of it.
  */
 export function isLocked(marks: Marks, kind: Kind): boolean {
+  const scheme = schemeOf(kind);
+  if (scheme && markedOtherwise(marks, scheme)) return true;
   return isTyped(marks, kind) || (SPERM_KINDS.includes(kind) && isTyped(marks, "sperm"));
 }
 
@@ -256,25 +279,31 @@ export function clickMarks(marks: Marks, kind: Kind, at: { x: number; y: number 
   const points = hit ? marks.points.filter((point) => point !== hit) : [...marks.points, { x: at.x, y: at.y, kind }];
   const count = points.filter((point) => point.kind === kind).length;
   const counts = { ...marks.counts, [kind]: count || null };
-  return { points, counts: TYPED_SPERM.includes(kind) ? uncountIfEmpty(counts, points) : counts };
+  const scheme = schemeOf(kind);
+  if (!scheme) return { points, counts };
+  // The other scheme can only hold zeros here, from "No sperm". This click replaces them.
+  for (const other of SPERM_KINDS) if (![scheme, undefined].includes(schemeOf(other))) counts[other] = null;
+  return { points, counts: uncountIfEmpty(counts, points, scheme) };
 }
 
 /** The marks with every point removed. Counts that have no points are kept. */
 export function clearPoints(marks: Marks): Marks {
-  const counts = { ...marks.counts };
+  let counts = { ...marks.counts };
   for (const { kind } of marks.points) counts[kind] = null;
-  const typed = marks.points.some(({ kind }) => TYPED_SPERM.includes(kind));
-  return { points: [], counts: typed ? uncountIfEmpty(counts, []) : counts };
+  for (const scheme of SCHEMES) {
+    if (marks.points.some(({ kind }) => schemeOf(kind) === scheme)) counts = uncountIfEmpty(counts, [], scheme);
+  }
+  return { points: [], counts };
 }
 
 /**
  * A saved image keeps 0 for the types it has none of. Once its last typed sperm point is
  * removed, those zeros would make it look counted with no sperm: it is not counted again.
  */
-function uncountIfEmpty(counts: Record<Kind, number | null>, points: Point[]): Record<Kind, number | null> {
-  if (points.some(({ kind }) => TYPED_SPERM.includes(kind))) return counts;
+function uncountIfEmpty(counts: Marks["counts"], points: Point[], scheme: Scheme): Marks["counts"] {
+  if (points.some(({ kind }) => schemeOf(kind) === scheme)) return counts;
   const next = { ...counts };
-  for (const kind of TYPED_SPERM) if (next[kind] === 0) next[kind] = null;
+  for (const kind of SCHEME_KINDS[scheme]) if (next[kind] === 0) next[kind] = null;
   return next;
 }
 

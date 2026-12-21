@@ -12,7 +12,8 @@ git remote -v && gh auth status && ssh -T git@github.com
 # 1. Test
 ./scripts/check.sh
 # Regression: counts must equal outputs/runFull_2026-12-09/summary.csv unless meant to change
-backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
+# Leave out inputsTest/phlorescent (live/dead images): it is not in the baseline
+backend/.venv/bin/eyespysc --input <each other folder in inputsTest> --output-root <scratch dir> \
   --minimal --magnification-from-filename --method standard
 
 # Optional local packaging dry run (needs backend[packaging], Node 22, Rust 1.98)

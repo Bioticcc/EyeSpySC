@@ -20,6 +20,7 @@ import {
   folderTimestamp,
   formatNumber,
   parentPath,
+  percentLive,
   STAINS,
   type ImageSummary,
   type Method,
@@ -216,6 +217,8 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
   const stats = useMemo(() => batchStats(summaries.map((summary) => summary.total_sperm)), [summaries]);
   const table = useMemo(() => countTable(summaries, stain), [summaries, stain]);
   const colorKey = colorKeyFor(stain, item?.summary?.method);
+  const liveShare = stain === "livedead" ? percentLive(summaries) : null;
+  const shares = batchStats(summaries.flatMap(({ percent_live }) => percent_live ?? []));
   const tracedImages = summaries.filter((summary) => summary.method === "traced").length;
 
   const title =
@@ -283,8 +286,7 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
             Accepted files: {ACCEPTED_TYPES_TEXT}. {info.accepted}
           </p>
           <p className="accepted-types">
-            Counts are less accurate on crowded images with overlapping sperm, and on
-            samples known to contain abnormal sperm.
+            {info.caution}
           </p>
           <div className="dropzone-actions">
             <button className="button primary" type="button" onClick={() => void pickFolder()}>
@@ -436,12 +438,30 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                         <strong>{item.summary.total_sperm}</strong>
                         <span>total sperm</span>
                       </div>
-                      <p className="count-rule">Intact + the larger of tail-less and head-less</p>
-                      <div className="kv"><span>Intact</span><b>{item.summary.intact}</b></div>
-                      <div className="kv"><span>Tail-less</span><b>{item.summary.tailless}</b></div>
-                      <div className="kv"><span>Head-less</span><b>{item.summary.headless}</b></div>
-                      <div className="kv kv-gap"><span>Total heads</span><b>{item.summary.total_heads}</b></div>
-                      <div className="kv"><span>Total tails</span><b>{item.summary.total_tails}</b></div>
+                      {stain === "livedead" ? (
+                        <>
+                          <p className="count-rule">Live + dead, one per sperm head</p>
+                          <div className="kv"><span>Live</span><b>{item.summary.live}</b></div>
+                          <div className="kv"><span>Dead</span><b>{item.summary.dead}</b></div>
+                          <div className="kv">
+                            <span>Percent live</span>
+                            <b>{item.summary.percent_live == null ? "–" : `${formatNumber(item.summary.percent_live)}%`}</b>
+                          </div>
+                          <div className="kv kv-gap">
+                            <span>Show both colors, counted by the stronger</span>
+                            <b>{item.summary.both_colors}</b>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <p className="count-rule">Intact + the larger of tail-less and head-less</p>
+                          <div className="kv"><span>Intact</span><b>{item.summary.intact}</b></div>
+                          <div className="kv"><span>Tail-less</span><b>{item.summary.tailless}</b></div>
+                          <div className="kv"><span>Head-less</span><b>{item.summary.headless}</b></div>
+                          <div className="kv kv-gap"><span>Total heads</span><b>{item.summary.total_heads}</b></div>
+                          <div className="kv"><span>Total tails</span><b>{item.summary.total_tails}</b></div>
+                        </>
+                      )}
                       {item.summary.method === "traced" && (
                         <div className="kv"><span>Leaves the frame, not in total</span><b>{item.summary.edge_tails}</b></div>
                       )}
@@ -488,8 +508,23 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                             <td>{row.min}–{row.max}</td>
                           </tr>
                         ))}
+                        {liveShare !== null && shares && (
+                          <tr>
+                            <th scope="row">% live</th>
+                            <td>{formatNumber(liveShare)}</td>
+                            <td>{formatNumber(shares.mean)}</td>
+                            <td>{formatNumber(shares.median)}</td>
+                            <td>{formatNumber(shares.min)}–{formatNumber(shares.max)}</td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
+                    {liveShare !== null && (
+                      <p className="run-status">
+                        The total % live is all live sperm over all sperm. Live/dead counts are
+                        provisional: they have not been checked against hand counts.
+                      </p>
+                    )}
                     {tracedImages > 0 && (
                       <p className="run-status">
                         Tail tracing counted {tracedImages} of {plural(stats.images, "image")}. Its testis

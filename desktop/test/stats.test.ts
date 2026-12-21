@@ -12,8 +12,10 @@ import {
   countTable,
   folderTimestamp,
   formatNumber,
+  LIVE_DEAD_KEY,
   METHOD_CHOICES,
   parentPath,
+  percentLive,
   STAINS,
 } from "../src/stats.ts";
 
@@ -46,7 +48,7 @@ test("count table covers every count, in order", () => {
 
 test("the color key matches the overlay colors", () => {
   const source = readFileSync(new URL("../../backend/src/eyespysc/sperm_count.py", import.meta.url), "utf8");
-  for (const { constant, rgb } of COLOR_KEY) {
+  for (const { constant, rgb } of [...COLOR_KEY, ...LIVE_DEAD_KEY]) {
     const match = source.match(new RegExp(`^${constant} = \\((\\d+), (\\d+), (\\d+)\\)$`, "m"));
     assert.ok(match, `${constant} is missing from sperm_count.py`);
     assert.deepEqual(match.slice(1).map(Number), rgb, constant);
@@ -89,6 +91,7 @@ test("stains match the CLI's --stain choices and magnifications", () => {
   assert.deepEqual(Object.keys(STAINS), [...match[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]));
   assert.equal(STAINS.grayscale.objective, "20x");
   assert.equal(STAINS.silver.objective, "40x");
+  assert.equal(STAINS.livedead.objective, "20x");
   assert.equal(STAINS.grayscale.folderTag, "");
 });
 
@@ -127,4 +130,16 @@ test("round cells: a batch row when measured, and white rings in the grayscale k
   assert.ok(colorKeyFor("grayscale").some(isCell));
   assert.ok(colorKeyFor("grayscale", "traced").some(isCell));
   assert.ok(!colorKeyFor("silver").some(isCell));
+});
+
+test("live/dead: its own rows and key, and a batch share over all sperm", () => {
+  const one = { total_sperm: 10, live: 9, dead: 1, percent_live: 90, both_colors: 1 };
+  const two = { total_sperm: 90, live: 9, dead: 81, percent_live: 10, both_colors: 2 };
+  assert.deepEqual(
+    countTable([one, two], "livedead").map(({ label, stats }) => [label, stats.total]),
+    [["Total sperm", 100], ["Live", 18], ["Dead", 82], ["Both colors", 3]],
+  );
+  assert.equal(percentLive([one, two]), 18);
+  assert.equal(percentLive([{ total_sperm: 0, live: 0, dead: 0, percent_live: null, both_colors: 0 }]), null);
+  assert.deepEqual(colorKeyFor("livedead").map(({ label }) => label), ["Live", "Dead"]);
 });

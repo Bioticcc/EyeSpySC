@@ -135,10 +135,10 @@ fn input_args(inputs: &[String]) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-/// `--stain` for the CLI. Only the two pipelines it knows are passed through.
+/// `--stain` for the CLI. Only the pipelines it knows are passed through.
 fn stain_args(stain: &str) -> Result<Vec<String>, String> {
     match stain {
-        "grayscale" | "silver" => Ok(vec!["--stain".to_string(), stain.to_string()]),
+        "grayscale" | "silver" | "livedead" => Ok(vec!["--stain".to_string(), stain.to_string()]),
         _ => Err(format!("Unknown stain: {stain}")),
     }
 }
@@ -165,12 +165,17 @@ fn allow_images_from(app: &AppHandle, folder: &Path) -> Result<(), String> {
 /// CLI options for one page's previews. Hand counting keeps the image's colors and
 /// nearly all its pixels, because people zoom in on it.
 fn preview_args(page: &str) -> Result<Vec<String>, String> {
-    if page == "hand" {
-        let mut args = stain_args("silver")?;
+    let hand_stain = match page {
+        "hand" => Some("silver"),
+        "hand-livedead" => Some("livedead"),
+        _ => None,
+    };
+    if let Some(stain) = hand_stain {
+        let mut args = stain_args(stain)?;
         args.extend(["--preview-long-side".to_string(), "3000".to_string()]);
         return Ok(args);
     }
-    // Silver-stain previews stay in color.
+    // Silver-stain and live/dead previews stay in color.
     stain_args(page)
 }
 
@@ -424,6 +429,7 @@ mod tests {
     fn stain_args_pass_only_known_stains() {
         assert_eq!(stain_args("grayscale").unwrap(), vec!["--stain", "grayscale"]);
         assert_eq!(stain_args("silver").unwrap(), vec!["--stain", "silver"]);
+        assert_eq!(stain_args("livedead").unwrap(), vec!["--stain", "livedead"]);
         assert!(stain_args("--overwrite").is_err());
         assert!(stain_args("").is_err());
     }
@@ -435,6 +441,7 @@ mod tests {
             vec!["--stain", "grayscale", "--method", "auto"]
         );
         assert_eq!(count_args("silver", "auto").unwrap(), vec!["--stain", "silver"]);
+        assert_eq!(count_args("livedead", "auto").unwrap(), vec!["--stain", "livedead"]);
         assert!(count_args("grayscale", "--overwrite").is_err());
     }
 
@@ -444,6 +451,10 @@ mod tests {
         assert_eq!(
             preview_args("hand").unwrap(),
             vec!["--stain", "silver", "--preview-long-side", "3000"]
+        );
+        assert_eq!(
+            preview_args("hand-livedead").unwrap(),
+            vec!["--stain", "livedead", "--preview-long-side", "3000"]
         );
         assert!(preview_args("../elsewhere").is_err());
     }

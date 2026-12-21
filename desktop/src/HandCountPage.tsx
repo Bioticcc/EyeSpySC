@@ -6,17 +6,19 @@ import {
   COUNT_COLUMNS,
   isTyped,
   KINDS,
+  markedOtherwise,
   NEW_COUNT_FILE,
   NO_MARKS,
   numbered,
   pointsPath,
   readMarks,
+  SCHEME_KINDS,
   setPoints,
   totalSperm,
-  TYPED_SPERM,
   writeMarks,
   type Kind,
   type Marks,
+  type Scheme,
 } from "./handCount";
 import {
   ACCEPTED_TYPES_TEXT,
@@ -40,23 +42,35 @@ const KIND_TEXT: Record<Kind, { button: string; what: string; plural: string }> 
   intact: { button: "Left-click", what: "intact sperm (head and tail)", plural: "intact sperm" },
   tailless: { button: "Shift+click", what: "loose head (no tail)", plural: "loose heads" },
   headless: { button: IS_MAC ? "Option-click" : "Ctrl+click", what: "tail with no head", plural: "tails with no head" },
+  live: { button: "Left-click", what: "live sperm (green)", plural: "live sperm" },
+  dead: { button: "Shift+click", what: "dead sperm (red)", plural: "dead sperm" },
   sperm: { button: "Before rc.9", what: "sperm marked without a type", plural: "sperm without a type" },
   cell: { button: "Right-click", what: "non-sperm cell", plural: "cells" },
 };
-const RULE_TEXT = "Intact + the larger of loose heads and tails with no head";
+const SCHEME_TEXT: Record<Scheme, { label: string; rule: string }> = {
+  parts: { label: "Heads and tails", rule: "Intact + the larger of loose heads and tails with no head" },
+  livedead: { label: "Live/dead", rule: "Live + dead" },
+};
 
-/** Which kind a left click marks, from the keys held. Null: not a left click on a Mac. */
-function leftClickKind(event: MouseEvent<HTMLDivElement>): Kind | null {
+/** Which kind a left click marks, from the keys held. Null: it marks nothing. */
+function leftClickKind(event: MouseEvent<HTMLDivElement>, scheme: Scheme): Kind | null {
   if (IS_MAC && event.ctrlKey) return null;
+  if (scheme === "livedead") {
+    if (event.ctrlKey || event.altKey) return null;
+    return event.shiftKey ? "dead" : "live";
+  }
   if (event.shiftKey) return "tailless";
   if (IS_MAC ? event.altKey : event.ctrlKey) return "headless";
   return "intact";
 }
 /** Clicking this close to a point, in screen pixels, removes it. */
 const REMOVE_REACH = 9;
+/** Live/dead heads lie closer together than that, so there the reach is also at most this many image pixels. */
+const LIVE_DEAD_REACH = 6;
 
-/** Count by hand: left-click sperm (Shift or Ctrl for broken ones), right-click other cells. */
+/** Count by hand: left-click sperm (keys held give the type), right-click other cells. */
 export function HandCountPage({ active }: { active: boolean }) {
+  const [scheme, setScheme] = useState<Scheme>("parts");
   const [folder, setFolder] = useState("");
   const [csv, setCsv] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -85,7 +99,23 @@ export function HandCountPage({ active }: { active: boolean }) {
     setError("");
     try {
       const chosen = await chooseFolder("Choose the folder of images to count");
-      if (!chosen) return;
+      if (chosen) await loadFolder(chosen, scheme);
+    } catch (reason) {
+      setError(message(reason));
+    }
+  };
+
+  /** Live/dead folders load differently (one image per field), so the folder is read again. */
+  const changeScheme = (next: Scheme) => {
+    if (next === scheme) return;
+    setScheme(next);
+    if (folder) void loadFolder(folder, next);
+  };
+
+  const loadFolder = async (chosen: string, by: Scheme) => {
+    setError("");
+    try {
+      setProgress({ done: 0, total: 0 });
       await saves.current;
       setFolder(chosen);
       setCsv("");
@@ -94,9 +124,8 @@ export function HandCountPage({ active }: { active: boolean }) {
       setZoom(0);
       setMarks(new Map());
       setHistory(new Map());
-      setProgress({ done: 0, total: 0 });
       const loaded: Item[] = [];
-      await previewImages([chosen], "hand", (event) => {
+      await previewImages([chosen], by === "livedead" ? "hand-livedead" : "hand", (event) => {
         if (event.event === "start") setProgress({ done: 0, total: event.total });
         if (event.event !== "image" || !event.preview || !event.width || !event.height) return;
         loaded.push({ name: event.name, preview: event.preview, thumb: event.thumb, width: event.width, height: event.height });
@@ -209,7 +238,8 @@ export function HandCountPage({ active }: { active: boolean }) {
     const box = event.currentTarget.getBoundingClientRect();
     const perPixel = item.width / box.width;
     const at = { x: (event.clientX - box.left) * perPixel, y: (event.clientY - box.top) * perPixel };
-    change(clickMarks(own, kind, at, REMOVE_REACH * perPixel));
+    const reach = REMOVE_REACH * perPixel;
+    change(clickMarks(own, kind, at, scheme === "livedead" ? Math.min(reach, LIVE_DEAD_REACH) : reach));
   };
 
   const go = useCallback(
@@ -269,10 +299,13 @@ export function HandCountPage({ active }: { active: boolean }) {
     { label: "sperm", ...sum(allCounts.map(totalSperm)) },
     { label: "cells", ...sum(allCounts.map((counts) => counts.cell)) },
   ];
-  // Types only, so a total is not repeated. Untyped sperm only if a file has some.
+  // Types only, so a total is not repeated. Types of the other scheme, and untyped sperm,
+  // only if a file has some.
   const typeTotals = KINDS.filter((kind) => kind !== "cell")
     .map((kind) => ({ kind, total: sum(allCounts.map((counts) => counts[kind])).total }))
-    .filter(({ kind, total }) => kind !== "sperm" || total > 0);
+    .filter(({ kind, total }) => SCHEME_KINDS[scheme].includes(kind) || total > 0);
+  const totalOf = (kind: Kind) => typeTotals.find((entry) => entry.kind === kind)?.total ?? 0;
+  const liveAndDead = totalOf("live") + totalOf("dead");
   const badge = (name: string) => {
     const counts = (marks.get(name) ?? NO_MARKS).counts;
     const sperm = totalSperm(counts);
@@ -280,7 +313,18 @@ export function HandCountPage({ active }: { active: boolean }) {
     return { sperm, cell, text: sperm === null && cell === null ? "not counted" : `${sperm ?? "no count of"} sperm${cell === null ? "" : `, ${cell} cells`}` };
   };
   const ownSperm = totalSperm(own.counts);
-  const shownKinds = KINDS.filter((kind) => kind !== "sperm" || own.counts.sperm !== null || own.points.some((point) => point.kind === "sperm"));
+  const shownKinds = KINDS.filter((kind) => kind === "cell" || SCHEME_KINDS[scheme].includes(kind) || (own.counts[kind] ?? 0) > 0);
+  const otherwise = markedOtherwise(own, scheme);
+  const rule = SCHEME_TEXT[scheme].rule;
+  const schemeChoice = (
+    <div className="segmented" role="group" aria-label="What to mark">
+      {(Object.keys(SCHEME_TEXT) as Scheme[]).map((choice) => (
+        <button key={choice} type="button" aria-pressed={scheme === choice} disabled={loading} onClick={() => changeScheme(choice)}>
+          {SCHEME_TEXT[choice].label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="page-stack count-page" hidden={!active}>
@@ -291,6 +335,7 @@ export function HandCountPage({ active }: { active: boolean }) {
         </div>
         {folder && (
           <div className="page-header-actions">
+            {schemeChoice}
             <button className="button secondary" type="button" disabled={loading} onClick={() => void pickFolder()}>
               Choose folder…
             </button>
@@ -309,11 +354,20 @@ export function HandCountPage({ active }: { active: boolean }) {
       {!folder ? (
         <section className="dropzone">
           <strong>Choose a folder of images</strong>
-          <p>
-            Then left-click each intact sperm, Shift+click each loose head, and{" "}
-            {KIND_TEXT.headless.button.toLowerCase()} each tail with no head. Right-click each cell
-            that is not a sperm. The totals for every image are saved to a CSV file as you go.
-          </p>
+          {schemeChoice}
+          {scheme === "livedead" ? (
+            <p>
+              For fluorescence images. Left-click each live sperm (green) and Shift+click each dead
+              one (red). Right-click each cell that is not a sperm. The totals for every image are
+              saved to a CSV file as you go.
+            </p>
+          ) : (
+            <p>
+              Then left-click each intact sperm, Shift+click each loose head, and{" "}
+              {KIND_TEXT.headless.button.toLowerCase()} each tail with no head. Right-click each cell
+              that is not a sperm. The totals for every image are saved to a CSV file as you go.
+            </p>
+          )}
           <p className="accepted-types">Accepted files: {ACCEPTED_TYPES_TEXT}.</p>
           <div className="dropzone-actions">
             <button className="button primary" type="button" onClick={() => void pickFolder()}>
@@ -379,7 +433,7 @@ export function HandCountPage({ active }: { active: boolean }) {
                 <div
                   className={showPoints ? "hand-canvas" : "hand-canvas locked"}
                   style={{ width: `${ZOOMS[zoom] * 100}%`, aspectRatio: `${item.width} / ${item.height}` }}
-                  onClick={(event) => click(event, leftClickKind(event))}
+                  onClick={(event) => click(event, leftClickKind(event, scheme))}
                   onContextMenu={(event) => click(event, "cell")}
                 >
                   <img
@@ -441,10 +495,10 @@ export function HandCountPage({ active }: { active: boolean }) {
                   <strong title={own.counts[kind] === null ? "Not counted yet" : undefined}>{own.counts[kind] ?? "–"}</strong>
                 </div>
               ))}
-              <div className="hand-tally hand-total" title={RULE_TEXT}>
+              <div className="hand-tally hand-total" title={rule}>
                 <span>
                   <b>Total sperm</b>
-                  {RULE_TEXT.toLowerCase()}
+                  {rule.toLowerCase()}
                 </span>
                 <strong>{ownSperm ?? "–"}</strong>
               </div>
@@ -452,7 +506,14 @@ export function HandCountPage({ active }: { active: boolean }) {
                 {showPoints
                   ? `Click a point again the same way to remove it.${IS_MAC ? " On a trackpad, right-click with two fingers, or hold Control and click." : ""}`
                   : "Show the points to keep counting."}
+                {showPoints && scheme === "livedead" ? " Zoom in where heads are close together." : ""}
               </p>
+              {otherwise && (
+                <div className="versus">
+                  The sperm on this image are marked by {SCHEME_TEXT[scheme === "parts" ? "livedead" : "parts"].label.toLowerCase()}.
+                  Marking sperm is off so none are counted twice. Change the choice at the top of the page, or clear these marks first.
+                </div>
+              )}
               {KINDS.filter((kind) => isTyped(own, kind)).map((kind) => (
                 <div key={kind} className="versus">
                   The count of {KIND_TEXT[kind].plural} is from the file and has no points.{" "}
@@ -469,7 +530,7 @@ export function HandCountPage({ active }: { active: boolean }) {
                 <button className="button secondary small" type="button" disabled={own.points.length === 0} onClick={() => change(clearPoints(own))}>
                   Clear
                 </button>
-                <button className="button secondary small" type="button" disabled={!ready || ownSperm !== null} onClick={() => setOwnCounts(TYPED_SPERM, 0)}>
+                <button className="button secondary small" type="button" disabled={!ready || ownSperm !== null} onClick={() => setOwnCounts(SCHEME_KINDS[scheme], 0)}>
                   No sperm
                 </button>
                 <button className="button secondary small" type="button" disabled={!ready || own.counts.cell !== null} onClick={() => setOwnCounts(["cell"], 0)}>
@@ -488,6 +549,9 @@ export function HandCountPage({ active }: { active: boolean }) {
                     typeTotals.map(({ kind, total: typeTotal }) => (
                       <div key={kind} className="kv hand-type-total"><span>{KIND_TEXT[kind].plural}</span><b>{typeTotal}</b></div>
                     ))}
+                  {label === "sperm" && liveAndDead > 0 && (
+                    <div className="kv"><span>Percent live</span><b>{((100 * totalOf("live")) / liveAndDead).toFixed(1)}%</b></div>
+                  )}
                 </div>
               ))}
             </section>

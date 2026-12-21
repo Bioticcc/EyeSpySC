@@ -77,6 +77,10 @@
   background: radial-gradient(circle at 35% 40%, #2b2a24 38%, #c9a66b 40%);
 }
 
+.stain-banner.livedead i {
+  background: linear-gradient(90deg, #1fbf62 50%, #d8322a 50%);
+}
+
 .inline-error {
   margin-bottom: 0;
   padding-right: 2.2rem;
@@ -730,6 +734,35 @@
 .thumb b i {
   color: #ff9f1c;
   font-style: normal;
+}
+
+/* Live and dead: rings in the overlay's colors (LIVE_COLOR, DEAD_COLOR), so the small head
+   inside stays visible. No numbers: these images can hold hundreds of sperm. */
+.hand-point.live,
+.hand-point.dead {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgb(110 255 255);
+  background: transparent;
+}
+
+.hand-point.dead {
+  border-color: rgb(255 150 200);
+}
+
+.hand-point.live b,
+.hand-point.dead b {
+  display: none;
+}
+
+.hand-swatch.live {
+  border-radius: 50%;
+  background: rgb(110 255 255);
+}
+
+.hand-swatch.dead {
+  border-radius: 50%;
+  background: rgb(255 150 200);
 }
 
 .hand-swatch {

@@ -13,6 +13,10 @@ Ward images SCP was built on): `eyespysc --stain silver`, or the **Silver
 stain** page of the desktop app. See
 [Silver-stain pipeline](#silver-stain-pipeline-backendsrceyespyscsilver_stainpy).
 
+A third pipeline counts **live and dead sperm in 20x fluorescence images** (live green, dead
+red): `eyespysc --stain livedead`, or the **Live/dead** page. See
+[Live/dead pipeline](#livedead-pipeline-backendsrceyespysclive_deadpy).
+
 Like SCP, it is fully deterministic image processing. There is no model
 training and no learned image recognition.
 
@@ -61,7 +65,8 @@ WSLg. Keep images under the Linux filesystem (`~/...`): it is much faster than
 ## Desktop app
 
 The sidebar has one page per kind of image: **Grayscale** (unstained 20x phase
-contrast) and **Silver stain** (silver-stained 40x bright field). The top of
+contrast), **Silver stain** (silver-stained 40x bright field) and **Live/dead** (20x
+fluorescence, live sperm green and dead sperm red). The top of
 each page names its staining. The pages work the same way and keep their own
 images and results when you switch between them.
 
@@ -89,7 +94,8 @@ the setting after counting and press **Count again**: it saves to a new folder.
 
 **Hand count page.** Count sperm and other cells yourself, with no automatic counting:
 
-1. Choose a folder of images, then a CSV file: a new one, or one you already have. An
+1. Choose what to mark: **Heads and tails**, or **Live/dead** for fluorescence images.
+   Then choose a folder of images and a CSV file: a new one, or one you already have. An
    existing file needs an `image` column. Its other columns and rows are kept.
 2. Mark each sperm by what is left of it, clicking on the head, or on the front end of a
    tail with no head:
@@ -97,6 +103,10 @@ the setting after counting and press **Count again**: it saves to a new folder.
    - **Shift+click** a loose head (no tail).
    - **Ctrl+click** a tail with no head (**Option-click** on a Mac, where Control-click is a
      right click).
+
+   On live/dead images there are two types instead: **left-click** a live sperm (green) and
+   **Shift+click** a dead one (red). Zoom in where heads are close together. As on the
+   Live/dead page, only the combined image of each field is shown.
 
    **Right-click** a cell that is not a sperm (on a Mac trackpad, click with two fingers, or
    hold Control and click). Click a point again the same way to remove it.
@@ -107,12 +117,13 @@ the setting after counting and press **Count again**: it saves to a new folder.
 
 Undo is Ctrl+Z (⌘Z on a Mac), the arrow keys change image, and H or **Hidden** hides the
 points. The total follows the same rule as the counts EyeSpySC makes: intact + the larger of
-loose heads and tails with no head.
+loose heads and tails with no head, or live + dead. One image is marked by heads and tails or
+by live and dead, never both.
 
 | File | One row per | Columns the page writes |
 |---|---|---|
-| The CSV you chose, `<name>.csv` | image | `hand_count` (total sperm), `hand_intact`, `hand_tailless` (loose heads), `hand_headless` (tails with no head), `hand_cells` (other cells) |
-| `<name>_points.csv`, made beside it | point | `image`, `number`, `x`, `y`, `type` (`intact`, `tailless`, `headless`, `sperm` or `cell`) |
+| The CSV you chose, `<name>.csv` | image | `hand_count` (total sperm), `hand_intact`, `hand_tailless` (loose heads), `hand_headless` (tails with no head), `hand_cells` (other cells). `hand_live` and `hand_dead` are added with the first live or dead mark |
+| `<name>_points.csv`, made beside it | point | `image`, `number`, `x`, `y`, `type` (`intact`, `tailless`, `headless`, `live`, `dead`, `sperm` or `cell`) |
 
 `x` and `y` are pixels of the original image, from its top-left corner. Keep the two files
 together, so you can stop and continue later. Once an image has a typed sperm, a type it has
@@ -121,7 +132,8 @@ none of is saved as 0.
 Older files keep working. Files made before v0.1.0-rc.8 have no `type`: their points are
 sperm. Sperm marked before the three types existed keep the type `sperm`, show in yellow, and
 still count toward `hand_count`. They are never given a type later. Open files with cells in
-rc.8 or newer only, and files with typed sperm in rc.9 or newer only: older versions read
+rc.8 or newer only, files with typed sperm in rc.9 or newer only, and files with live or
+dead marks in rc.10 or newer only: older versions read
 those points wrongly and rewrite them when they save.
 
 A count that was typed into the CSV has no points. Clicking for that kind is off on that
@@ -132,9 +144,9 @@ Every run saves to a new folder, by default
 `~/EyeSpySC results/<folder name> <date time>/` ("Change…" picks another
 place). It contains `summary.csv`, `batch_stats.csv` and, per image, `original.png`,
 `overlay.png`, and `candidate_pixels.png` (the CLI's `--minimal` output).
-Silver-stain runs add "silver" to the folder name. Earlier results are never
-overwritten. The magnification is fixed per page: 20x for grayscale, 40x for
-silver stain.
+Silver-stain runs add "silver" to the folder name, live/dead runs "live-dead". Earlier
+results are never overwritten. The magnification is fixed per page: 20x for grayscale and
+live/dead, 40x for silver stain.
 
 The app runs the bundled `eyespysc` command for the work. Its counts are the
 same as the command line's.
@@ -167,6 +179,16 @@ The **silver-stain** pipeline (`--stain silver`) expects instead:
 | Imaging | Bright field, color (RGB). Silver-stained sperm: dark heads, tan to brown tails, on a light background |
 | Frame size | Any size of the same field of view: every image is resized to a 2400 px long side first. The Ward images are 4800×3600 (one is 1600×1200) |
 | Density | As for grayscale. The Ward 40x images hold 5 to 20 sperm each |
+
+The **live/dead** pipeline (`--stain livedead`) expects:
+
+| Requirement | Expected |
+|---|---|
+| Magnification | **20x objective** |
+| Imaging | Fluorescence, color (RGB): live sperm green, dead sperm red, black background |
+| Files | One image per field with both colors. If the folder also has each color on its own (`<name>_ch00`, `<name>_ch01`), those copies are skipped, and so is the microscope's `MetaData` folder |
+| Frame size | 1280×960 (0.486 µm per pixel). Larger captures of the same field are reduced to a 1280 px long side first |
+| Annotation | A burned-in white scale bar is ignored |
 
 ## How this differs from SCP
 
@@ -373,6 +395,30 @@ found these errors:
   tail-less (the total is the same).
 - Short curls of tan debris longer than about 150 px count as head-less tails.
 
+## Live/dead pipeline (`backend/src/eyespysc/live_dead.py`)
+
+Living sperm are green and dead sperm are red. Most tails are invisible, so **one head is one
+sperm** and there are no intact, tail-less or head-less counts. The stains also color round
+cells, nuclei and debris, so only spots shaped like a sperm head count. All settings are in
+`LiveDeadSettings`.
+
+1. **Spots.** Each color is searched on its own for brightness peaks above the local
+   background. Two peaks are two spots if the brightness dips at least 20% between them.
+2. **Outlines.** Each spot is outlined at half its own peak, so bright and dim heads measure
+   the same size. A saturated head that blooms is outlined near full brightness instead.
+3. **Head shape.** A head is about 8–12 × 5–8 px (4–6 × 2.5–4 µm) and at least 1.2 times as
+   long as wide. Any head that can be told from the black background counts, however dim.
+   Out-of-focus heads are larger, so a larger dim spot counts if it fades smoothly from its
+   middle. A cell is evenly bright.
+4. **Not heads.** Specks on a round cell, and dim round droplets on a tail, are left out.
+5. **Both colors.** A head seen in both colors counts once, in its stronger color.
+   `both_colors` says how many counted heads show both. Some are two overlapping sperm.
+
+**Validation status: none yet.** There are no reference counts. The settings were chosen by
+eye on the lab's first batch (148 fields). By eye, cauda, CdS and caput look good. **Testis is
+the least reliable:** some dim round cells and granules are still counted, mostly as live.
+Tight clumps are undercounted, and some elongated nuclei of dead cells count as dead sperm.
+
 ## Round cells (`backend/src/eyespysc/cell_count.py`)
 
 Every 20x grayscale image also gets a count of **smooth round non-sperm cells**: an even,
@@ -447,7 +493,9 @@ backend/.venv/bin/eyespysc --input inputsTest/EXAMPLE_testis_0007_TRANS.tif \
 - `--stain silver` counts silver-stained 40x color images with the
   [silver-stain pipeline](#silver-stain-pipeline-backendsrceyespyscsilver_stainpy).
   The default is `--stain grayscale`. The magnification options below apply to
-  grayscale only; with `--stain silver` they are refused.
+  grayscale only; with the other stains they are refused.
+- `--stain livedead` counts live and dead sperm in 20x fluorescence images with the
+  [live/dead pipeline](#livedead-pipeline-backendsrceyespysclive_deadpy).
 - `--method auto` (default), `traced` or `standard` sets how grayscale images are counted.
   See [tail tracing](#tail-tracing-for-crowded-images-backendsrceyespysctail_tracingpy).
 - `--magnification N` defaults to **20**, the lab standard. Leave it alone for
@@ -475,7 +523,7 @@ backend/.venv/bin/eyespysc --input inputsTest --output-root outputs/runFull \
   desktop app reads this.
 - `--preview-only` counts nothing. It writes an 8-bit `preview.png` (long side
   at most 1600 px) and `thumb.png` (240 px) per image, for the app's slideshow.
-  With `--stain silver` they stay in color.
+  With `--stain silver` and `--stain livedead` they stay in color.
 
 ## Outputs
 
@@ -486,12 +534,15 @@ backend/.venv/bin/eyespysc --input inputsTest --output-root outputs/runFull \
 and `edge_tails` is empty for standard ones, because those methods do not measure them.
 `round_cells` is empty at magnifications other than 20x. Silver-stain
 runs have a `stain` column (`silver`) in place of the method, noise and threshold
-values, and `barely_visible` is always 0.
+values, and `barely_visible` is always 0. Live/dead runs have only `total_sperm`, `live`,
+`dead`, `percent_live`, `both_colors`, `magnification` and `stain` (`livedead`).
+`percent_live` is empty for an image with no sperm.
 
 `<output-root>/batch_stats.csv` holds one row per count, with its total, mean,
 median, minimum, and maximum across the images that measured it. Each image's total sperm is
 worked out on its own and then summed, so the batch total can differ from
-applying the rule to the batch's tail-less and head-less totals.
+applying the rule to the batch's tail-less and head-less totals. In the `percent_live` row,
+`total` is all live sperm over all sperm in the batch, while `mean` averages the images.
 
 Each image also gets a folder, `<output-root>/<image-stem>/`, containing:
 
@@ -549,6 +600,9 @@ The tests use synthetic phase-contrast-like images. They cover:
   JSON progress, preview-only, several inputs and output collisions);
 - Zhang–Suen thinning even when OpenCV-contrib is present.
 
+Silver stain, round cells, tail tracing and live/dead counting each have their own
+synthetic tests.
+
 ## Current results on the example image
 
 `EXAMPLE_testis_0007_TRANS.tif` gives **13 sperm**: 12 intact, 1 tail-less, and
@@ -556,6 +610,8 @@ The tests use synthetic phase-contrast-like images. They cover:
 
 ## Known limitations
 
+- **Live/dead counts** have not been checked against hand counts, and are least reliable in
+  testis samples. See "Live/dead pipeline".
 - **Round cells** are a first version. About a third are missed, grainy cells are not
   counted at all, and the counter is unchecked on weak-halo images. See "Round cells".
 - **Sperm cut off by the image border** are missed when less than about
@@ -697,7 +753,10 @@ algorithm is re-tuned against the reference counts.
    Until then the silver-stain counts rest on a non-expert by-eye review. When
    they arrive, score the pipeline against them before tuning
    `SilverSettings`, and focus on tails: heads already matched the review.
-4. **Higher-contrast imaging, if needed.** The lab **can** produce
+4. **Hand counts for the live/dead images (to do).** The lab will mark live and dead heads
+   after trying the first version. Tune `LiveDeadSettings` on half of them and check on the
+   other half, starting with testis.
+5. **Higher-contrast imaging, if needed.** The lab **can** produce
    higher-contrast images. This project deliberately starts with the current
    low-contrast images because that requires **no change to lab methodology**.
    If count accuracy, especially for faint tails or cell-versus-debris

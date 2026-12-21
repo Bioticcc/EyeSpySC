@@ -25,6 +25,13 @@ const STAIN_GLYPHS: Record<Stain, ReactNode> = {
       <path d="M9.4 14.6a2.7 2.7 0 0 0 2.4 2.6" strokeLinecap="round" />
     </svg>
   ),
+  // Two sperm heads, one filled and one empty.
+  livedead: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <ellipse cx="7.6" cy="12" rx="3.4" ry="6" transform="rotate(20 7.6 12)" fill="currentColor" />
+      <ellipse cx="16.4" cy="12" rx="3.4" ry="6" transform="rotate(20 16.4 12)" />
+    </svg>
+  ),
 };
 
 export default function App() {
@@ -131,6 +138,8 @@ export default function App() {
                     <dd>Low-contrast, unstained 20x phase-contrast images</dd>
                     <dt>Silver stain</dt>
                     <dd>Silver-stained 40x bright-field color images</dd>
+                    <dt>Live/dead</dt>
+                    <dd>20x fluorescence images, live sperm green and dead sperm red</dd>
                     <dt>Hand count</dt>
                     <dd>Left-click sperm, right-click other cells. Counts and points are saved to CSV files</dd>
                     <dt>Counting engine</dt>
@@ -141,8 +150,8 @@ export default function App() {
                   <ul>
                     <li>Counts are provisional until checked against expert counts.</li>
                     <li>
-                      Each page supports one magnification: 20x for grayscale, 40x for silver
-                      stain. Extremely crowded frames are out of scope.
+                      Each page supports one magnification: 20x for grayscale and live/dead, 40x
+                      for silver stain. Extremely crowded frames are out of scope.
                     </li>
                     <li>Counts are less accurate on crowded images with overlapping sperm, and on samples known to contain abnormal sperm.</li>
                   </ul>

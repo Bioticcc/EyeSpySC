@@ -68,8 +68,9 @@ export async function homeFolder(): Promise<string> {
   return (await homeDir()).replace(/\/+$/, "");
 }
 
-/** Each page keeps its own previews. "hand" previews are in color and near full size. */
-export async function previewImages(inputs: string[], page: Stain | "hand", onEvent: (event: CliEvent) => void) {
+/** Each page keeps its own previews. "hand" previews are in color and near full size;
+ * "hand-livedead" also leaves out the copies of single colors, like the live/dead count. */
+export async function previewImages(inputs: string[], page: Stain | "hand" | "hand-livedead", onEvent: (event: CliEvent) => void) {
   requireDesktop("Loading images");
   const channel = new Channel<CliEvent>();
   channel.onmessage = onEvent;

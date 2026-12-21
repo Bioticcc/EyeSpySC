@@ -5,6 +5,7 @@ import {
   clearPoints,
   clickMarks,
   isLocked,
+  markedOtherwise,
   matchImage,
   NEW_COUNT_FILE,
   NO_MARKS,
@@ -199,4 +200,34 @@ test("helpers", () => {
   const points = [{ x: 0, y: 0 }, { x: 10, y: 0 }];
   assert.equal(pointNear(points, { x: 7, y: 0 }, 8), 1);
   assert.equal(pointNear(points, { x: 50, y: 0 }, 8), -1);
+});
+
+test("live and dead marks: own columns, live + dead in hand_count, and points read back", () => {
+  let marks = clickMarks(NO_MARKS, "live", { x: 10, y: 10 }, 6);
+  marks = clickMarks(marks, "dead", { x: 18, y: 10 }, 6);
+  marks = clickMarks(marks, "dead", { x: 40, y: 10 }, 6);
+  marks = clickMarks(marks, "cell", { x: 80, y: 80 }, 6);
+  assert.equal(totalSperm(marks.counts), 3);
+  const files = writeMarks("image,notes\nTS1_803.tif,ok\n", "", "TS1_803.tif", NAMES, marks);
+  assert.equal(files.counts, "image,notes,hand_live,hand_dead,hand_count,hand_cells\nTS1_803.tif,ok,1,2,3,1\n");
+  assert.deepEqual(readMarks(files.counts, files.points, NAMES).get("TS1_803.tif"), marks);
+  const onlyLive = writeMarks(NEW_COUNT_FILE, "", "TS1_803.tif", NAMES, clickMarks(NO_MARKS, "live", { x: 1, y: 1 }, 6));
+  assert.equal(
+    onlyLive.counts,
+    "image,hand_count,hand_intact,hand_tailless,hand_headless,hand_cells,hand_live,hand_dead\nTS1_803.tif,1,,,,,1,0\n",
+  );
+  const saved = readMarks(onlyLive.counts, onlyLive.points, NAMES).get("TS1_803.tif")!;
+  assert.equal(totalSperm(clickMarks(saved, "live", { x: 1, y: 1 }, 6).counts), null, "removing the last one uncounts the image");
+  assert.equal(totalSperm(clearPoints(saved).counts), null);
+});
+
+test("an image is marked by parts or by live and dead, never both", () => {
+  const live = clickMarks(NO_MARKS, "live", { x: 10, y: 10 }, 6);
+  assert.equal(markedOtherwise(live, "parts"), true);
+  assert.equal(markedOtherwise(live, "livedead"), false);
+  assert.equal(clickMarks(live, "intact", { x: 50, y: 50 }, 6), live);
+  const parts = clickMarks(NO_MARKS, "intact", { x: 10, y: 10 }, 6);
+  assert.equal(clickMarks(parts, "dead", { x: 50, y: 50 }, 6), parts);
+  const none = { points: [], counts: countsOf({ intact: 0, tailless: 0, headless: 0 }) };
+  assert.deepEqual(clickMarks(none, "dead", { x: 1, y: 1 }, 6).counts, countsOf({ dead: 1 }), "a saved 0 gives way");
 });

@@ -72,11 +72,11 @@ the processor does not match, download the other Mac ZIP from the same page.
 **Hand count** lets you mark what you see: left-click each sperm, and right-click
 each cell that is not a sperm (on a trackpad, click with two fingers, or hold
 Control and click). The totals are saved to a CSV file.
-**Grayscale** and **Silver stain** count automatically. Results from those are
-saved in the \`EyeSpySC results\` folder in your home folder.
+**Grayscale**, **Silver stain** and **Live/dead** count automatically. Results from
+those are saved in the \`EyeSpySC results\` folder in your home folder.
 
-Automatic settings are tuned for 20x grayscale phase-contrast images (and 40x
-silver-stained images on their own page). Those counts are provisional until
+Automatic settings are tuned for 20x grayscale phase-contrast images. 40x
+silver-stained images and 20x live/dead fluorescence images have their own pages. Those counts are provisional until
 validated against expert counts.
 
 ## Optional

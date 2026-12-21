@@ -4,20 +4,28 @@
 /** One row of summary.csv, as the CLI reports it with --json-progress. */
 export type ImageSummary = {
   total_sperm: number;
-  intact: number;
-  tailless: number;
-  headless: number;
-  total_heads: number;
-  total_tails: number;
+  /** The next seven are not in live/dead images, where most tails are invisible. */
+  intact?: number;
+  tailless?: number;
+  headless?: number;
+  total_heads?: number;
+  total_tails?: number;
   /** Null if the method does not measure it. */
-  barely_visible: number | null;
-  overlap_clusters: number;
+  barely_visible?: number | null;
+  overlap_clusters?: number;
   /** Grayscale only: how this image was counted. */
   method?: "standard" | "traced";
   /** Tail tracing only: head-less tails that leave the frame. Not in the total. */
   edge_tails?: number | null;
   /** Grayscale at 20x: smooth round non-sperm cells. Null or absent if not measured. */
   round_cells?: number | null;
+  /** Live/dead images only. */
+  live?: number;
+  dead?: number;
+  /** Null when no sperm were found. */
+  percent_live?: number | null;
+  /** Heads showing both colors, already counted as live or dead by the stronger one. */
+  both_colors?: number;
 };
 
 /** Tail tracing on the grayscale page, matching `eyespysc --method`. */
@@ -32,8 +40,8 @@ export const METHOD_CHOICES: { method: Method; label: string }[] = [
 /** Automatic uses the standard method below this. Same as AUTO_MIN_HEADS in tail_tracing.py. */
 export const AUTO_MIN_HEADS = 5;
 
-/** The two counting pipelines, matching `eyespysc --stain`. */
-export type Stain = "grayscale" | "silver";
+/** The counting pipelines, matching `eyespysc --stain`. */
+export type Stain = "grayscale" | "silver" | "livedead";
 
 export type StainInfo = {
   /** Sidebar and page name. */
@@ -46,7 +54,12 @@ export type StainInfo = {
   barelyVisible: boolean;
   /** Added to the results folder name, so the two kinds are told apart. */
   folderTag: string;
+  /** Where counts are least reliable, shown before images are chosen. */
+  caution: string;
 };
+
+const CROWDED_CAUTION =
+  "Counts are less accurate on crowded images with overlapping sperm, and on samples known to contain abnormal sperm.";
 
 export const STAINS: Record<Stain, StainInfo> = {
   grayscale: {
@@ -56,6 +69,7 @@ export const STAINS: Record<Stain, StainInfo> = {
     accepted: "8- or 16-bit grayscale phase contrast; color images are converted to gray.",
     barelyVisible: true,
     folderTag: "",
+    caution: CROWDED_CAUTION,
   },
   silver: {
     label: "Silver stain",
@@ -64,6 +78,18 @@ export const STAINS: Record<Stain, StainInfo> = {
     accepted: "Color bright-field images of silver-stained sperm, such as 4800x3600 TIFFs.",
     barelyVisible: false,
     folderTag: " silver",
+    caution: CROWDED_CAUTION,
+  },
+  livedead: {
+    label: "Live/dead",
+    imaging: "Fluorescence, live sperm green, dead sperm red",
+    objective: "20x",
+    accepted:
+      "Color images with both stains. If a folder also has each color on its own (names ending in _ch00 and _ch01), only the combined image is counted.",
+    barelyVisible: false,
+    folderTag: " live-dead",
+    caution:
+      "Only spots shaped like a sperm head are counted. Counts are least reliable in testis samples, where round cells take up the same stains.",
   },
 };
 
@@ -75,7 +101,10 @@ type CountKey =
   | "total_heads"
   | "total_tails"
   | "barely_visible"
-  | "round_cells";
+  | "round_cells"
+  | "live"
+  | "dead"
+  | "both_colors";
 
 export const COUNT_ROWS: { key: CountKey; label: string }[] = [
   { key: "total_sperm", label: "Total sperm" },
@@ -86,6 +115,9 @@ export const COUNT_ROWS: { key: CountKey; label: string }[] = [
   { key: "total_tails", label: "Total tails" },
   { key: "barely_visible", label: "Barely visible" },
   { key: "round_cells", label: "Round cells" },
+  { key: "live", label: "Live" },
+  { key: "dead", label: "Dead" },
+  { key: "both_colors", label: "Both colors" },
 ];
 
 /** The overlay's colors. A test keeps them equal to the ones in sperm_count.py.
@@ -134,8 +166,15 @@ const TRACED_KEY: typeof COLOR_KEY = [
   { label: "Leaves the frame, not counted", constant: "EDGE_COLOR", rgb: [150, 150, 150] },
 ];
 
+/** The rings on live/dead overlays. These colors are in sperm_count.py too. */
+export const LIVE_DEAD_KEY: typeof COLOR_KEY = [
+  { label: "Live", constant: "LIVE_COLOR", rgb: [110, 255, 255], ring: true, onGray: true },
+  { label: "Dead", constant: "DEAD_COLOR", rgb: [255, 150, 200], ring: true, onGray: true },
+];
+
 /** The overlay's color key for one image. Only the grayscale pipeline finds round cells. */
 export function colorKeyFor(stain: Stain, method?: ImageSummary["method"]) {
+  if (stain === "livedead") return LIVE_DEAD_KEY;
   if (method === "traced") return TRACED_KEY;
   const grayscaleOnly = ["BARELY_VISIBLE_COLOR", "CELL_COLOR"];
   return COLOR_KEY.filter(({ constant }) => STAINS[stain].barelyVisible || !grayscaleOnly.includes(constant));
@@ -148,6 +187,14 @@ export function countTable(summaries: ImageSummary[], stain: Stain = "grayscale"
     const stats = batchStats(summaries.flatMap((summary) => summary[key] ?? []));
     return stats ? [{ key, label, stats }] : [];
   });
+}
+
+/** Live share of a batch: all live sperm over all sperm, not the mean of the images' shares.
+ * Null when there are none. */
+export function percentLive(summaries: ImageSummary[]): number | null {
+  const total = summaries.reduce((sum, { total_sperm }) => sum + total_sperm, 0);
+  const live = summaries.reduce((sum, summary) => sum + (summary.live ?? 0), 0);
+  return total ? (100 * live) / total : null;
 }
 
 /** Whole numbers stay whole; everything else gets one decimal. */

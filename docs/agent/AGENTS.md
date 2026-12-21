@@ -40,6 +40,8 @@ validation status. Read it before changing behavior.
   the change. mypy strict is relaxed for this module only, to keep it verbatim.
 - `backend/src/eyespysc/cell_count.py`: smooth round non-sperm cells (`round_cells`), found
   apart from sperm and drawn in white. It must not change any sperm count.
+- `backend/src/eyespysc/live_dead.py`: live (green) and dead (red) heads in 20x fluorescence
+  images, `--stain livedead`. One head is one sperm. Apart from the other pipelines.
 - `backend/src/eyespysc/tail_tracing.py`: for crowded images with bright halos. `--method auto`
   (default in the CLI and the app) traces, then uses the standard method if tracing finds
   fewer than `AUTO_MIN_HEADS`. The standard method must not change when tracing does.
@@ -47,7 +49,7 @@ validation status. Read it before changing behavior.
   user's CSV before every save and must keep all other columns and rows. Left click marks an
   intact sperm, Shift+click a loose head, Ctrl+click (Option on a Mac) a tail with no head
   (`hand_intact`, `hand_tailless`, `hand_headless`); `hand_count` is the total by the lab's
-  rule. Right click marks other cells (`hand_cells`). Points of type `sperm` are from before
+  rule. In live/dead mode left click is live and Shift+click dead. Right click marks other cells (`hand_cells`). Points of type `sperm` are from before
   the types and stay untyped. An empty count means not counted, 0 means none. The points are meant as training and test data for later
   algorithms, so never lose or reinterpret them, and keep older files readable.
 - `backend/tests/test_sperm_count.py`: synthetic-image tests (no lab data).
@@ -73,7 +75,9 @@ to alter counts. That run covers every image in `inputsTest/`: the 100 older ima
 `CD1_TS_CPS_20261202/`, all with the standard method. `outputs/runFull_2026-11-04/` was the
 baseline up to rc.8 (100 images). The default `--method auto` must give the same counts on
 the 100 older images, all "standard", and all "traced" on `CD1_TS_CPS_20261202/`. Ignore
-macOS `._*` files when listing images by hand; they are not images.
+macOS `._*` files when listing images by hand; they are not images. The baseline leaves out
+`inputsTest/phlorescent/` (live/dead images, added 2026-12-11), so the command below needs one
+`--input` per other folder. To save time, run the images as parallel shards.
 
 ```bash
 backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
@@ -111,9 +115,20 @@ input images.
   `EyeSpySC_Testing-Environment/` (section 11 and Appendix A). Lab data stays
   in this folder, git-ignored.
 
-## Status (2026-12-09, newest first)
+## Status (2026-12-21, newest first)
 
-- **Round cell counter (committed 2026-12-21, not in a release yet).** `cell_count.py` counts smooth round
+- **v0.1.0-rc.10** adds the round cell counter and live/dead counting.
+- **Live/dead counting (no reference counts yet).** `live_dead.py` and the Live/dead page.
+  Images: `inputsTest/phlorescent/LIVEDEAD_MRT_TS_CPS_CDS_20261211/`, 148 fields. The user's
+  decisions (2026-12-21): count any head that can be told from the black background, however
+  dim; a head in both colors takes the stronger one; the lab makes hand marks after trying the
+  release that has this. Do not tune further before those marks arrive.
+  - Weak spot: testis, where dim cells and granules still count as live. Plan and prototype:
+    `outputs/livedead_plan_2026-12-21/`. Baseline: `outputs/livedead_run_2026-12-21/`.
+  - The Hand count page marks live and dead (`hand_live`, `hand_dead`; point types `live`,
+    `dead`), chosen at the top of the page. An image uses one scheme, never both. New files
+    get those columns only with the first such mark.
+- **Round cell counter (from rc.10).** `cell_count.py` counts smooth round
   cells only; the user chose to leave grainy clumps out for now (2026-12-09). Reference: a lab
   member's clicks on all 89 CD1 images,
   `inputsTest/CD1_TS_CPS_20261202/cells_*_2026-12-09.csv` and `_points.csv` (renamed from

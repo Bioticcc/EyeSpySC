@@ -63,8 +63,11 @@ BARELY_VISIBLE_COLOR = (240, 220, 60)
 HEAD_COLOR = (255, 40, 40)
 # Smooth round non-sperm cells (cell_count.py): outlined, in a color no sperm type uses.
 CELL_COLOR = (255, 255, 255)
+# Rings around live and dead heads (live_dead.py), light enough to show on green and red.
+LIVE_COLOR = (110, 255, 255)
+DEAD_COLOR = (255, 150, 200)
 
-STAINS = ("grayscale", "silver")
+STAINS = ("grayscale", "silver", "livedead")
 METHODS = ("auto", "standard", "traced")
 
 COUNT_COLUMNS = (
@@ -77,6 +80,8 @@ COUNT_COLUMNS = (
     "barely_visible",
     "round_cells",
 )
+# Live/dead images only, after total_sperm.
+LIVE_DEAD_COLUMNS = ("live", "dead", "both_colors")
 
 
 @dataclass
@@ -1519,10 +1524,11 @@ def write_crops(image: NDArray[Any], result: dict[str, Any], crops_dir: Path) ->
 def batch_stats_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Total, mean, median, and range across images, one row per count column.
 
-    Covers the images that measured the column, and leaves it out if none did.
+    Covers the images that measured the column, and leaves it out if none did. For
+    percent_live, "total" is all live sperm over all sperm, not a sum.
     """
-    stats = []
-    for column in COUNT_COLUMNS:
+    stats: list[dict[str, Any]] = []
+    for column in (*COUNT_COLUMNS, *LIVE_DEAD_COLUMNS):
         values = [row[column] for row in rows if row.get(column) is not None]
         if not values:
             continue
@@ -1536,7 +1542,27 @@ def batch_stats_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "max": max(values),
             }
         )
+    shares = [row["percent_live"] for row in rows if row.get("percent_live") is not None]
+    if shares:
+        counted = [row for row in rows if row.get("percent_live") is not None]
+        stats.append(
+            {
+                "count": "percent_live",
+                "total": percent_live(
+                    sum(row["live"] for row in counted), sum(row["total_sperm"] for row in counted)
+                ),
+                "mean": round(statistics.mean(shares), 3),
+                "median": round(statistics.median(shares), 3),
+                "min": min(shares),
+                "max": max(shares),
+            }
+        )
     return stats
+
+
+def percent_live(live: int, total: int) -> float | None:
+    """Live sperm as a percentage of all counted; None when there are none."""
+    return round(100 * live / total, 1) if total else None
 
 
 def collect_images(input_path: Path) -> list[Path]:
@@ -1550,6 +1576,20 @@ def collect_images(input_path: Path) -> list[Path]:
         and "__MACOSX" not in p.parts
         and "outputs" not in p.relative_to(input_path).parts
     )
+
+
+def one_image_per_field(images: list[Path]) -> list[Path]:
+    """Live/dead exports hold a merged image per field, and often each color again as
+    <name>_ch00 and <name>_ch01. Leave out those copies when the merged image is there too,
+    and the microscope's MetaData folder, which holds a logo."""
+    chosen = {path.with_suffix("") for path in images}
+    kept = []
+    for path in images:
+        merged = re.sub(r"_ch\d+$", "", path.stem, flags=re.IGNORECASE)
+        is_copy = merged != path.stem and path.with_name(merged) in chosen
+        if not is_copy and path.parent.name.lower() != "metadata":
+            kept.append(path)
+    return kept
 
 
 def settings_for_magnification(magnification: float) -> Settings:
@@ -1607,7 +1647,8 @@ def parse_args() -> argparse.Namespace:
         choices=STAINS,
         default="grayscale",
         help="grayscale: unstained 20x phase-contrast images (default). "
-        "silver: silver-stained 40x bright-field color images.",
+        "silver: silver-stained 40x bright-field color images. "
+        "livedead: 20x fluorescence images with live sperm in green and dead sperm in red.",
     )
     parser.add_argument(
         "--method",
@@ -1622,7 +1663,8 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=None,
         help=f"Objective magnification of grayscale inputs (default {REFERENCE_MAGNIFICATION:g}, "
-        "the magnification the settings were tuned on). Silver stain is 40x only.",
+        "the magnification the settings were tuned on). Silver stain is 40x only, live/dead 20x "
+        "only.",
     )
     parser.add_argument(
         "--magnification-from-filename",
@@ -1651,13 +1693,20 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def plan_outputs(inputs: list[Path], output_root: Path) -> list[tuple[Path, Path, str]]:
+def plan_outputs(
+    inputs: list[Path], output_root: Path, stain: str = "grayscale"
+) -> list[tuple[Path, Path, str]]:
     """(image, output folder, display name) for every image under the inputs."""
     planned = []
     owners: dict[Path, Path] = {}
+    found = {input_path: collect_images(input_path) for input_path in inputs}
+    if stain == "livedead":
+        # Judged over every input: the app passes each chosen image as its own input.
+        wanted = set(one_image_per_field([path for paths in found.values() for path in paths]))
+        found = {key: [path for path in paths if path in wanted] for key, paths in found.items()}
     for input_path in inputs:
         input_root = input_path if input_path.is_dir() else input_path.parent
-        for image_path in collect_images(input_path):
+        for image_path in found[input_path]:
             relative = image_path.relative_to(input_root)
             # Mirror input subfolders: the same file name recurs across sessions.
             out_dir = output_root / relative.parent / image_path.stem
@@ -1690,13 +1739,19 @@ def emit(event: dict[str, Any]) -> None:
 def main() -> None:
     args = parse_args()
     silver = args.stain == "silver"
+    live_dead = args.stain == "livedead"
     if silver and args.magnification not in (None, 40.0):
         raise SystemExit("--stain silver supports 40x images only; leave out --magnification.")
-    if silver and args.magnification_from_filename:
+    if live_dead and args.magnification not in (None, 20.0):
+        raise SystemExit("--stain livedead supports 20x images only; leave out --magnification.")
+    in_color = silver or live_dead
+    if in_color and args.magnification_from_filename:
         raise SystemExit("--magnification-from-filename applies to grayscale images only.")
-    if silver and args.method != "auto":
+    if in_color and args.method != "auto":
         raise SystemExit("--method applies to grayscale images only.")
-    if silver:
+    if live_dead:
+        from .live_dead import analyze_live_dead, write_live_dead_outputs
+    elif silver:
         # Imported here: silver_stain builds on this module.
         from .silver_stain import analyze_silver, draw_scale_for
     else:
@@ -1710,7 +1765,7 @@ def main() -> None:
         if not args.overwrite:
             raise SystemExit(f"{output_root} exists; pass --overwrite to replace it.")
         shutil.rmtree(output_root)
-    planned = plan_outputs(args.input, output_root)
+    planned = plan_outputs(args.input, output_root, args.stain)
     if not planned:
         raise SystemExit(f"No images found under {', '.join(str(p) for p in args.input)}")
 
@@ -1719,7 +1774,7 @@ def main() -> None:
         emit({"event": "start", "total": total, "preview_only": args.preview_only})
     rows = []
     for index, (image_path, out_dir, name) in enumerate(planned, start=1):
-        image = load_rgb(image_path) if silver else load_gray(image_path)
+        image = load_rgb(image_path) if in_color else load_gray(image_path)
         image_event: dict[str, Any] = {
             "event": "image",
             "index": index,
@@ -1746,7 +1801,9 @@ def main() -> None:
                 print(f"{name}: preview written")
             continue
 
-        if silver:
+        if live_dead:
+            result = analyze_live_dead(image)
+        elif silver:
             result = analyze_silver(image)
             result["draw_scale"] = draw_scale_for(image)
         else:
@@ -1755,7 +1812,8 @@ def main() -> None:
                 magnification = magnification_from_name(image_path.name) or magnification
             result = analyze(image, settings_for_magnification(magnification))
             add_round_cells(image, result)
-        summary = write_outputs(image_path, image, result, out_dir, minimal=args.minimal)
+        write = write_live_dead_outputs if live_dead else write_outputs
+        summary = write(image_path, image, result, out_dir, minimal=args.minimal)
         rows.append(summary)
         if args.json_progress:
             folder = out_dir.resolve()
@@ -1767,6 +1825,14 @@ def main() -> None:
                     "overlay": str(folder / "overlay.png"),
                     "summary": summary,
                 }
+            )
+        elif live_dead:
+            share = summary["percent_live"]
+            print(
+                f"{name}: {summary['total_sperm']} sperm "
+                f"({summary['live']} live, {summary['dead']} dead"
+                f"{'' if share is None else f', {share}% live'}; "
+                f"{summary['both_colors']} show both colors)"
             )
         else:
             extra = ""
