@@ -64,3 +64,10 @@ notarized, so users approve it once in System Settings. Versions containing `-` 
 
 A failed tag stays bound to its commit. Never delete, move, or reuse it; fix
 the problem and cut the next rc.
+
+**A Mac build shows "cancelled" and has no steps.** GitHub had no free machine of that kind and
+gave up after 15 minutes (rc.10, Apple Silicon). Nothing is wrong with the code. Run only that
+build again, on the same commit or tag: `gh run rerun <run id> --failed`.
+
+**`git push` says "Permission denied (publickey)".** The SSH key is not loaded:
+`ssh-add ~/.ssh/id_ed25519`.

@@ -497,3 +497,21 @@ Grayscale counts match `outputs/runFull_2026-12-09/` on all 189 images.
 **Hand marks.** The Hand count page can now mark live and dead sperm, so the lab can make the
 reference. It loads live/dead folders like the counter does, one image per field: before, it
 would have shown each field three times and stopped at a broken single-color file.
+
+**Speed.** A full batch took 3 min 24 s at first. Searching only the areas that hold an
+oversized spot a second time, and saving PNGs with light compression, made it faster without
+changing any count.
+
+**Scale bar.** The user asked about the white "100 µm" box. It is Leica's scale bar, in the same
+place in every image checked (147 of 148, where all three files open). It is left out of the
+count.
+
+## 2026-12-21: v0.1.0-rc.10 released
+
+Round cells, live/dead counting, and live/dead marks on the Hand count page, for Linux, Apple
+Silicon and Intel. The first trial build lost its Apple Silicon job: GitHub had no free machine
+and cancelled it after 15 minutes. Running that job again worked. The checksums of all three
+downloads match, and the downloaded Linux program counts 4 live/dead images like the source.
+No person has opened this version on a Mac yet.
+
+**Next.** The lab marks live and dead sperm by hand. A Windows version is planned separately.

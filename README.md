@@ -403,21 +403,52 @@ cells, nuclei and debris, so only spots shaped like a sperm head count. All sett
 `LiveDeadSettings`.
 
 1. **Spots.** Each color is searched on its own for brightness peaks above the local
-   background. Two peaks are two spots if the brightness dips at least 20% between them.
+   background. Two peaks are two spots if the brightness dips at least 20% between them. A
+   spot too large for one head is searched again for heads pressed together (a 7% dip).
 2. **Outlines.** Each spot is outlined at half its own peak, so bright and dim heads measure
    the same size. A saturated head that blooms is outlined near full brightness instead.
 3. **Head shape.** A head is about 8–12 × 5–8 px (4–6 × 2.5–4 µm) and at least 1.2 times as
-   long as wide. Any head that can be told from the black background counts, however dim.
+   long as wide. Any head that can be told from the black background counts, however dim: the
+   lowest peak is 7 of 255 above the local background, and higher where the tissue glows.
    Out-of-focus heads are larger, so a larger dim spot counts if it fades smoothly from its
    middle. A cell is evenly bright.
 4. **Not heads.** Specks on a round cell, and dim round droplets on a tail, are left out.
 5. **Both colors.** A head seen in both colors counts once, in its stronger color.
    `both_colors` says how many counted heads show both. Some are two overlapping sperm.
 
+**The overlay** rings each counted head, light blue for live and pink for dead. Dim objects are
+brightened there so every counted head can be seen. `original.png` is not changed.
+
+**The white box marked "100 µm"** in the bottom right corner is the scale bar. The microscope
+software (Leica LAS X) burned it into the image files; EyeSpySC does not add it. It is left out
+of the count. It covers about 0.6% of the image, and sperm under it cannot be counted.
+
 **Validation status: none yet.** There are no reference counts. The settings were chosen by
-eye on the lab's first batch (148 fields). By eye, cauda, CdS and caput look good. **Testis is
-the least reliable:** some dim round cells and granules are still counted, mostly as live.
-Tight clumps are undercounted, and some elongated nuclei of dead cells count as dead sperm.
+eye on the lab's first batch (148 fields, one image each):
+
+| Sample | Images | Live | Dead | % live |
+|---|---|---|---|---|
+| CaputS | 20 | 296 | 805 | 26.9 |
+| CaputS_cent_bottom | 6 | 20 | 104 | 16.1 |
+| CaputS_cent_up | 16 | 139 | 543 | 20.4 |
+| CaudaS | 33 | 4,692 | 6,767 | 40.9 |
+| CdS_cent | 17 | 2,944 | 4,584 | 39.1 |
+| TS | 19 | 670 | 187 | 78.2 |
+| TS_cent_bottom | 12 | 860 | 146 | 85.5 |
+| TS_cent_up | 23 | 1,677 | 810 | 67.4 |
+| Image001 and Image002 | 2 | 163 | 74 | 68.8 |
+| **All** | **148** | **11,461** | **14,020** | **45.0** |
+
+These are the program's counts, not checked ones. By eye, cauda, CdS and caput look good.
+**Testis is the least reliable:** some dim round cells and granules are still counted, mostly
+as live. Tight clumps are undercounted, and some elongated nuclei of dead cells count as dead
+sperm.
+
+**Making the reference.** On the Hand count page, choose **Live/dead** and mark about 16
+fields, two from each of the 8 samples. Start with testis if time is short. Mark every sperm in
+the image, dim ones included, before looking at the program's count for it. Keep both files,
+`<name>.csv` and `<name>_points.csv`: the points show which sperm the program missed or added.
+Half of the fields are for tuning, and the other half for checking the result.
 
 ## Round cells (`backend/src/eyespysc/cell_count.py`)
 

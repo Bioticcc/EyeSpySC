@@ -14,6 +14,9 @@ tails are reported separately and are not in the total.
 
 --stain silver counts silver-stained 40x bright-field color images instead,
 with the color pipeline in silver_stain.py and the same counting rule.
+
+--stain livedead counts live (green) and dead (red) sperm in 20x fluorescence
+images instead, with the pipeline in live_dead.py. There, one head is one sperm.
 """
 
 from __future__ import annotations

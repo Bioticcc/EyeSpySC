@@ -117,12 +117,20 @@ input images.
 
 ## Status (2026-12-21, newest first)
 
-- **v0.1.0-rc.10** adds the round cell counter and live/dead counting.
+- **v0.1.0-rc.10** adds the round cell counter and live/dead counting. Published 2026-12-21
+  for Linux and both Macs. The downloaded Linux program gave the same counts as the source on 4
+  live/dead images. No person has opened this version on a Mac yet.
+- **Waiting on the lab:** live/dead hand marks, made with rc.10. How to make them and how they
+  will be used is in README, "Live/dead pipeline".
+- **Windows version (wanted by the user, 2026-12-21; not started).** It is done in its own
+  session. It must not change any count.
 - **Live/dead counting (no reference counts yet).** `live_dead.py` and the Live/dead page.
   Images: `inputsTest/phlorescent/LIVEDEAD_MRT_TS_CPS_CDS_20261211/`, 148 fields. The user's
   decisions (2026-12-21): count any head that can be told from the black background, however
   dim; a head in both colors takes the stronger one; the lab makes hand marks after trying the
   release that has this. Do not tune further before those marks arrive.
+  - Files: `<name>.tif` is the merged image and the only one read; `_ch00` is red, `_ch01`
+    green. The "100 µm" box is Leica's scale bar, and `annotation_mask` leaves it out.
   - Weak spot: testis, where dim cells and granules still count as live. Plan and prototype:
     `outputs/livedead_plan_2026-12-21/`. Baseline: `outputs/livedead_run_2026-12-21/`.
   - The Hand count page marks live and dead (`hand_live`, `hand_dead`; point types `live`,
