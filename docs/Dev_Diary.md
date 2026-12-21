@@ -515,3 +515,34 @@ downloads match, and the downloaded Linux program counts 4 live/dead images like
 No person has opened this version on a Mac yet.
 
 **Next.** The lab marks live and dead sperm by hand. A Windows version is planned separately.
+
+## 2026-12-21: Windows version (branch `windows-build`, not released)
+
+A native Windows app and command, in an unsigned NSIS `setup.exe` that installs per user. The
+new `windows` job builds it on `windows-2022`, runs all checks, installs it, uses the installed
+app on synthetic images, and uninstalls it. The user decided: NSIS, unsigned for now, same
+screens as Linux. The lab's test PC runs Windows 11 and is not on the university network.
+
+**What Windows needed.**
+- Two processes. The packaged command is a one-file PyInstaller program, which runs as two.
+  Stopping the first leaves the second counting. A job object (`windows_job.rs`) ends both, also
+  when the app crashes. A stopped run also leaves its unpacked files, over 200 MB, so the app
+  unpacks to its own temporary folder and removes that when it closes.
+- Locked files. Excel stops other programs from replacing an open CSV. The app tries for about
+  a second, since virus scanners also lock new files for a moment, then says what to do. The
+  marks stay on screen until Save works.
+- Text. Windows gives a program run by another a code page, not UTF-8. An image name outside it
+  stopped the run. All output and files are UTF-8 now.
+- Names. Images are named `day 1/a.tif` on every system, so hand-count files can move between
+  computers.
+- `cargo test` does not start on Windows without the manifest in `build.rs`, a known Tauri
+  problem with its file dialogs. This was added ahead of time, not seen here.
+- PyInstaller refuses `pefile` 2024.8.26, so the build lock has 2023.2.7.
+
+**Counts.** No change on Linux: all 189 grayscale and 148 live/dead images match their
+baselines.
+
+**Not checked by the Windows job.** Real images (lab data stays off GitHub), the Windows file
+dialogs, the warnings for unsigned apps, and Windows 10. Tiny differences between the Windows
+and Linux math libraries could still move a count. `outputs/windows_check_2026-12-21/` has 12
+real images with their Linux counts to compare on the lab's PC.

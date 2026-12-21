@@ -31,6 +31,9 @@ impl CliProcess {
             use std::os::windows::process::CommandExt;
             // The CLI is a console program: without this, each run opens a console window.
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let folder = unpack_folder();
+            std::fs::create_dir_all(&folder)?;
+            command.env("TMP", &folder).env("TEMP", &folder);
             let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
             match windows_job::Job::holding(&child) {
                 Ok(job) => Ok(Self { child, _job: job }),
@@ -50,6 +53,25 @@ impl CliProcess {
         #[cfg(windows)]
         self._job.stop();
         let _ = self.child.kill();
+    }
+}
+
+/// Where this app's CLI runs unpack themselves on Windows. A run that ends by itself cleans up,
+/// but a stopped one leaves over 200 MB, and Windows does not empty its temporary folder.
+#[cfg(windows)]
+fn unpack_folder() -> PathBuf {
+    std::env::temp_dir().join(format!("EyeSpySC-{}", std::process::id()))
+}
+
+/// The stopped CLI's files stay locked for a moment, so this may take a few tries.
+#[cfg(windows)]
+fn remove_unpack_folder() {
+    let folder = unpack_folder();
+    for _ in 0..30 {
+        if !folder.exists() || std::fs::remove_dir_all(&folder).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 
@@ -515,6 +537,8 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 stop_running_cli(&app.state::<RunState>());
+                #[cfg(windows)]
+                remove_unpack_folder();
             }
         });
 }
@@ -667,6 +691,9 @@ mod tests {
         let mut rest = String::new();
         stdout.read_to_string(&mut rest).unwrap();
         assert!(started.elapsed().as_secs() < 20, "the second process kept running");
+        assert!(unpack_folder().exists());
+        remove_unpack_folder();
+        assert!(!unpack_folder().exists());
     }
 
     #[cfg(not(windows))]

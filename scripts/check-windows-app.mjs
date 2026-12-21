@@ -42,7 +42,8 @@ const running = (program) =>
   execFileSync("tasklist.exe", ["/FI", `IMAGENAME eq ${program}`, "/FO", "CSV", "/NH"], { encoding: "utf8" })
     .split("\n")
     .filter((line) => line.includes(program)).length;
-const unpacked = () => readdirSync(tmpdir()).filter((name) => name.startsWith("_MEI")).length;
+/** Folders in the temporary folder where the app's counting program unpacks itself. */
+const unpacked = () => readdirSync(tmpdir()).filter((name) => /^(_MEI|EyeSpySC-)/.test(name)).length;
 
 // One sperm per image, made by the test suite's own generators.
 execFileSync(
@@ -260,11 +261,12 @@ await window.click("Grayscale");
 await startLongCount();
 const windows = powershell("(Get-Process eyespysc | Where-Object { $_.MainWindowHandle -ne 0 } | Measure-Object).Count");
 check(windows === "0", "counting opens no console window");
-const leftBefore = unpacked();
+check(unpacked() === 1, "the counting program is unpacked in one folder");
 await window.click("Close window");
 await window.ended();
 await stopped();
 ok("closing the window during a count stops the counting program");
+check(unpacked() === 0, "and leaves nothing in the temporary folder");
 window.close();
 
 window = await start();
@@ -274,6 +276,5 @@ await window.ended();
 await stopped();
 ok("the counting program also stops if the app is killed");
 window.close();
-console.log(`note: ${unpacked()} unpacked program folders in the temporary folder (${leftBefore} while counting)`);
 console.log("windows app check: ok");
 process.exit(0);
