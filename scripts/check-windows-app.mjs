@@ -159,7 +159,11 @@ async function start() {
       for (const type of ["mousePressed", "mouseReleased"])
         await send("Input.dispatchMouseEvent", { type, x, y, button, modifiers, clickCount: 1 });
     },
-    ended: () => until("the app to close", () => app.ended, 20),
+    ended: async () => {
+      await until("the app to close", () => app.ended, 20);
+      // Its browser processes end a moment later. The next start needs their port.
+      await until("WebView2 to close", () => fetch(`http://127.0.0.1:${PORT}/json`).then(() => false, () => true), 20);
+    },
     close: () => socket.close(),
   };
 }
@@ -175,7 +179,8 @@ await window.click("Choose folder…");
 await window.shows("3 images to count");
 await window.imageLoaded(".viewer-frame img", "preview.png");
 ok("previews load from a folder with accents, spaces and a comma");
-check((await window.text()).includes("\\EyeSpySC results\\Bilder für Müller, 精子 1 (date and time)"), "the results path uses backslashes");
+await window.shows("\\EyeSpySC results\\Bilder für Müller, 精子 1 (date and time)");
+ok("the results path uses backslashes");
 await window.answer(results);
 await window.click("Change…");
 await window.shows(`${results}\\Bilder`);
@@ -246,7 +251,7 @@ const startLongCount = async () => {
   await window.click("Choose folder…");
   await window.shows("80 images to count", 120);
   await window.click("Count sperm");
-  await window.shows("Counted 2 of 80");
+  await until("the count to get going", async () => /Counted [1-9]\d* of 80/.test(await window.text()));
   check(running("eyespysc.exe") > 0, `counting is under way in ${running("eyespysc.exe")} processes`);
 };
 const stopped = () => until("the counting program to stop", () => running("eyespysc.exe") === 0, 10);
@@ -263,7 +268,6 @@ ok("closing the window during a count stops the counting program");
 window.close();
 
 window = await start();
-await window.answer(results);
 await startLongCount();
 execFileSync("taskkill.exe", ["/F", "/PID", String(window.app.pid)]);
 await window.ended();
