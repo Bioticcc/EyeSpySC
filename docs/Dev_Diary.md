@@ -516,7 +516,7 @@ No person has opened this version on a Mac yet.
 
 **Next.** The lab marks live and dead sperm by hand. A Windows version is planned separately.
 
-## 2026-12-21: Windows version (branch `windows-build`, not released)
+## 2026-12-21: Windows version, v0.1.0-rc.11
 
 A native Windows app and command, in an unsigned NSIS `setup.exe` that installs per user. The
 new `windows` job builds it on `windows-2022`, runs all checks, installs it, uses the installed

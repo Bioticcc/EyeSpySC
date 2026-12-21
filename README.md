@@ -32,7 +32,7 @@ the installer, `SHA256SUMS`, and `installation.md`. No Python is needed.
 
 | Computer | ZIP |
 |---|---|
-| Windows 10 or 11 (x86_64), after v0.1.0-rc.10 | `EyeSpySC_ver<version>_Windows-x86_64.zip` |
+| Windows 10 or 11 (x86_64), from v0.1.0-rc.11 | `EyeSpySC_ver<version>_Windows-x86_64.zip` |
 | Ubuntu 22.04+, Debian 12+ (x86_64), or Windows 10/11 through WSL2 Ubuntu | `EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip` |
 | Mac with Apple Silicon (M1 or newer), macOS 14+ | `EyeSpySC_ver<version>_macOS_Apple-Silicon.zip` |
 | Mac with an Intel processor, macOS 14+ | `EyeSpySC_ver<version>_macOS_Intel.zip` |

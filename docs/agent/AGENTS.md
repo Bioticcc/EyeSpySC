@@ -124,15 +124,16 @@ input images.
 
 ## Status (2026-12-21, newest first)
 
+- **v0.1.0-rc.11** adds the Windows version (2026-12-21): an unsigned, per-user NSIS
+  `setup.exe`. No count changed. GitHub's Windows machine builds, installs and uses it on
+  synthetic images. No person has used it yet, and its counts on real images have not been
+  compared with Linux. The user tests the install, and the lab tests it on a Windows 11 PC
+  that is not on the university network, with `outputs/windows_check_2026-12-21/checklist.md`.
 - **v0.1.0-rc.10** adds the round cell counter and live/dead counting. Published 2026-12-21
   for Linux and both Macs. The downloaded Linux program gave the same counts as the source on 4
   live/dead images. No person has opened this version on a Mac yet.
 - **Waiting on the lab:** live/dead hand marks, made with rc.10. How to make them and how they
   will be used is in README, "Live/dead pipeline".
-- **Windows version (branch `windows-build`, 2026-12-21; not released).** An unsigned, per-user
-  NSIS `setup.exe`. GitHub's Windows machine builds, installs and uses it on synthetic images.
-  No person has used it yet, and its counts on real images have not been compared with
-  Linux. The lab will test it on a Windows 11 PC that is not on the university network.
 - **Live/dead counting (no reference counts yet).** `live_dead.py` and the Live/dead page.
   Images: `inputsTest/phlorescent/LIVEDEAD_MRT_TS_CPS_CDS_20261211/`, 148 fields. The user's
   decisions (2026-12-21): count any head that can be told from the black background, however
