@@ -218,15 +218,37 @@ export function folderTimestamp(date: Date): string {
   );
 }
 
-/** Last path component, ignoring a trailing slash. */
-export function baseName(path: string): string {
-  const parts = path.replace(/\/+$/, "").split("/");
-  return parts[parts.length - 1] || path;
+/** Windows paths start with a drive (C:\) or a network share (\\server\share). Only
+ * there is a backslash a separator: on Linux and Mac it can be part of a file name. */
+const isWindowsPath = (path: string) => /^([A-Za-z]:|\\\\)/.test(path);
+const separators = (path: string) => (isWindowsPath(path) ? /[\\/]+/ : /\/+/);
+
+/** A folder path without a trailing slash. Drive roots keep theirs: "D:" alone means the
+ * current folder of drive D, not its top. */
+export function trimFolder(path: string): string {
+  const trimmed = path.replace(isWindowsPath(path) ? /[\\/]+$/ : /\/+$/, "");
+  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}\\`;
+  return trimmed || "/";
 }
 
-/** Parent folder of a path ("/" for top-level entries). */
+/** The path of an entry in a folder, with the folder's own kind of slash. */
+export function joinPath(folder: string, name: string): string {
+  const parent = trimFolder(folder);
+  const slash = isWindowsPath(parent) ? "\\" : "/";
+  return parent.endsWith(slash) ? parent + name : parent + slash + name;
+}
+
+/** Last path component, ignoring a trailing slash. A drive root gives its letter, because
+ * this also names results folders and "D:" cannot be in one. */
+export function baseName(path: string): string {
+  const parts = path.split(separators(path)).filter(Boolean);
+  const last = parts[parts.length - 1] ?? path;
+  return isWindowsPath(path) ? last.replace(/:$/, "") : last;
+}
+
+/** Parent folder of a path ("/" or "D:\" for top-level entries). */
 export function parentPath(path: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  const index = trimmed.lastIndexOf("/");
-  return index > 0 ? trimmed.slice(0, index) : "/";
+  const trimmed = trimFolder(path);
+  const index = Math.max(trimmed.lastIndexOf("/"), isWindowsPath(path) ? trimmed.lastIndexOf("\\") : -1);
+  return trimFolder(trimmed.slice(0, index + 1));
 }

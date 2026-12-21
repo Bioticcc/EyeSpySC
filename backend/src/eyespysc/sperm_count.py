@@ -23,10 +23,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import re
 import shutil
 import statistics
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -250,6 +252,15 @@ def load_gray(path: Path) -> NDArray[Any]:
             return np.asarray(img.convert("L"))
     except (UnidentifiedImageError, OSError) as exc:
         raise RuntimeError(f"Could not read image: {path}") from exc
+
+
+def write_png(path: Path, image: NDArray[Any]) -> None:
+    """Like cv2.imwrite, which on Windows cannot open paths with letters outside the system's
+    code page, and reports a failed save only in its return value."""
+    encoded, data = cv2.imencode(".png", image)
+    if not encoded:
+        raise RuntimeError(f"Could not make a PNG for {path}")
+    path.write_bytes(data.tobytes())
 
 
 def load_rgb(path: Path) -> NDArray[Any]:
@@ -1470,7 +1481,7 @@ def write_outputs(
         Image.fromarray(((result["instance_map"] > 0) * 255).astype(np.uint8)).save(
             out_dir / "sperm_mask.png", **png
         )
-        cv2.imwrite(str(out_dir / "instance_labels.png"), result["instance_map"])
+        write_png(out_dir / "instance_labels.png", result["instance_map"])
         write_crops(image, result, out_dir / "crops")
 
     summary = {
@@ -1496,7 +1507,7 @@ def write_outputs(
         summary["ridge_low"] = round(result["masks"]["ridge_low"], 3)
         summary["ridge_high"] = round(result["masks"]["ridge_high"], 3)
     if not minimal:
-        with (out_dir / "instances.json").open("w") as handle:
+        with (out_dir / "instances.json").open("w", encoding="utf-8") as handle:
             json.dump(
                 {
                     "summary": summary,
@@ -1719,7 +1730,9 @@ def plan_outputs(
                     "count them separately."
                 )
             owners[out_dir] = image_path
-            planned.append((image_path, out_dir, str(relative)))
+            # The app saves this name in hand-count files, which move between computers:
+            # always "/", also on Windows.
+            planned.append((image_path, out_dir, relative.as_posix()))
     return planned
 
 
@@ -1739,7 +1752,16 @@ def emit(event: dict[str, Any]) -> None:
     print(json.dumps(event, default=lambda value: value.item()), flush=True)
 
 
+def use_utf8_output() -> None:
+    """Print UTF-8. When output goes to a file or to the desktop app, Windows would use the
+    system's code page instead, which stops the run on image names it cannot write."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def main() -> None:
+    use_utf8_output()
     args = parse_args()
     silver = args.stain == "silver"
     live_dead = args.stain == "livedead"
@@ -1857,13 +1879,13 @@ def main() -> None:
             emit({"event": "done", "total": total})
         return
     summary_csv = output_root / "summary.csv"
-    with summary_csv.open("w", newline="") as handle:
+    with summary_csv.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
     stats_csv = output_root / "batch_stats.csv"
     stats_rows = batch_stats_rows(rows)
-    with stats_csv.open("w", newline="") as handle:
+    with stats_csv.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(stats_rows[0].keys()))
         writer.writeheader()
         writer.writerows(stats_rows)

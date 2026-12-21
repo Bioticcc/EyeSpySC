@@ -12,11 +12,13 @@ import {
   countTable,
   folderTimestamp,
   formatNumber,
+  joinPath,
   LIVE_DEAD_KEY,
   METHOD_CHOICES,
   parentPath,
   percentLive,
   STAINS,
+  trimFolder,
 } from "../src/stats.ts";
 
 test("batch stats for odd and even counts", () => {
@@ -71,6 +73,33 @@ test("path helpers", () => {
   assert.equal(baseName("/data/caput/a.tif"), "a.tif");
   assert.equal(parentPath("/data/caput/a.tif"), "/data/caput");
   assert.equal(parentPath("/a.tif"), "/");
+  assert.equal(trimFolder("/data/caput/"), "/data/caput");
+  assert.equal(trimFolder("/"), "/");
+  assert.equal(joinPath("/data/", "a.csv"), "/data/a.csv");
+  assert.equal(joinPath("/", "a.csv"), "/a.csv");
+  // Not a separator on Linux and Mac.
+  assert.equal(baseName("/data/one\\two"), "one\\two");
+  assert.equal(parentPath("/data/one\\two"), "/data");
+  assert.equal(joinPath("/data/one\\", "a.csv"), "/data/one\\/a.csv");
+});
+
+test("path helpers on Windows", () => {
+  assert.equal(baseName("C:\\data\\TS"), "TS");
+  assert.equal(baseName("C:\\data\\TS\\"), "TS");
+  assert.equal(baseName("C:/data/TS"), "TS");
+  assert.equal(parentPath("C:\\data\\Müller 1\\a.tif"), "C:\\data\\Müller 1");
+  assert.equal(trimFolder("C:\\data\\"), "C:\\data");
+  assert.equal(joinPath("C:\\Users\\Lab user", "EyeSpySC results"), "C:\\Users\\Lab user\\EyeSpySC results");
+  // A drive root keeps its slash as a folder, and loses its colon as a name.
+  assert.equal(trimFolder("D:\\"), "D:\\");
+  assert.equal(joinPath("D:\\", "hand_counts.csv"), "D:\\hand_counts.csv");
+  assert.equal(parentPath("D:\\a.tif"), "D:\\");
+  assert.equal(baseName("D:\\"), "D");
+  assert.equal(baseName(parentPath("D:\\a.tif")), "D");
+  // A lab file server.
+  assert.equal(baseName("\\\\server\\images\\"), "images");
+  assert.equal(parentPath("\\\\server\\images\\a.tif"), "\\\\server\\images");
+  assert.equal(joinPath("\\\\server\\images", "x"), "\\\\server\\images\\x");
 });
 
 test("silver stain has no barely visible row or color", () => {

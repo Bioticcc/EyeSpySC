@@ -6,7 +6,7 @@ import { APP_VERSION, BUILD_REVISION, formatBuildLabel } from "./appVersion";
 import { CountPage } from "./CountPage";
 import { HandCountPage } from "./HandCountPage";
 import { chooseFolder, homeFolder, IS_MAC, isDesktopShell } from "./native";
-import { STAINS, type Stain } from "./stats";
+import { joinPath, STAINS, trimFolder, type Stain } from "./stats";
 
 type View = Stain | "hand" | "about";
 
@@ -41,13 +41,13 @@ export default function App() {
   useEffect(() => {
     if (!isDesktopShell()) return;
     void homeFolder()
-      .then((home) => setResultsParent(`${home}/EyeSpySC results`))
+      .then((home) => setResultsParent(joinPath(home, "EyeSpySC results")))
       .catch(() => setResultsParent(""));
   }, []);
 
   const changeResultsFolder = async () => {
     const folder = await chooseFolder("Choose where to save results");
-    if (folder) setResultsParent(folder.replace(/\/+$/, ""));
+    if (folder) setResultsParent(trimFolder(folder));
   };
 
   const navButton = (target: View, label: string, glyph: ReactNode) => (

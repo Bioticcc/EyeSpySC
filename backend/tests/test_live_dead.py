@@ -141,7 +141,7 @@ class FileChoiceTests(unittest.TestCase):
                 "in/MetaData/logo.jpg", "other/a_ch00.tif",
             )
         ]  # fmt: skip
-        kept = [str(p) for p in sc.one_image_per_field(paths)]
+        kept = [p.as_posix() for p in sc.one_image_per_field(paths)]
         self.assertEqual(kept, ["in/a.tif", "in/b_ch00.tif", "other/a_ch00.tif"])
 
 

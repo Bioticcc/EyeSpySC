@@ -8,10 +8,10 @@
 - Do not create a release tag until the exact intended commit has passed CI.
 - A failed tag stays tied to its commit. Never reuse, move, or delete it; fix
   the problem and cut the next rc.
-- **Every release covers Linux and Mac** (user, 2026-12-04), unless one of them has a
-  problem. `release.yml` builds Linux, Apple Silicon and Intel, and publishes nothing
-  unless all three pass. Leaving a platform out is the user's decision.
-- Release readiness means the Debian package and Mac app checks, the packaged smoke
+- **Every release covers Linux, Mac and Windows** (user, 2026-12-04 and 2026-12-21), unless
+  one of them has a problem. `release.yml` builds Linux, Apple Silicon, Intel and Windows, and
+  publishes nothing unless all four pass. Leaving a platform out is the user's decision.
+- Release readiness means the Debian package, Mac app and Windows installer checks, the packaged smoke
   tests, the build-revision match, and the one-ZIP-per-platform contract all pass.
 - Run the release workflow by hand on the commit before tagging it
   (`docs/RELEASING.md`). It builds everything and publishes nothing.
@@ -58,7 +58,11 @@ validation status. Read it before changing behavior.
   never counts by itself. `src-tauri/src/lib.rs` holds the native commands;
   `src/App.tsx` the one workspace screen. `src/houseStyle.css` is a verbatim
   copy from Missus Tom; edit `src/styles.css` instead.
-- `scripts/check.sh`: the single quality gate, run locally and by CI.
+- `desktop/src-tauri/src/windows_job.rs`: on Windows, stops both processes of the packaged CLI
+  when a run ends or the app closes. Path helpers for Windows are in `desktop/src/stats.ts`.
+- `scripts/check-windows-app.mjs`: the release workflow uses it to try out the installed
+  Windows app. Its `dialogAnswer` part stands in for the file dialogs.
+- `scripts/check.sh`: the single quality gate, run locally and by CI. Works in Git Bash.
 
 ## Setup and checks
 
@@ -86,6 +90,9 @@ backend/.venv/bin/eyespysc --input inputsTest --output-root <scratch dir> \
 
 ## Invariants
 
+- Image names in JSON events and hand-count files always use `/`, also on Windows, so the files
+  move between computers. Files the CLI writes are UTF-8 on every system. Use `write_png`, not
+  `cv2.imwrite`, which cannot open every Windows path.
 - **Pinned dependencies** (`backend/pyproject.toml`): numpy 2.2.6,
   opencv-python-headless 4.13.0.92, Pillow 12.2.0. Use **plain** OpenCV, never
   contrib. SCP's `skeletonize_binary` would switch to `cv2.ximgproc.thinning`
@@ -122,8 +129,10 @@ input images.
   live/dead images. No person has opened this version on a Mac yet.
 - **Waiting on the lab:** live/dead hand marks, made with rc.10. How to make them and how they
   will be used is in README, "Live/dead pipeline".
-- **Windows version (wanted by the user, 2026-12-21; not started).** It is done in its own
-  session. It must not change any count.
+- **Windows version (branch `windows-build`, 2026-12-21; not released).** An unsigned, per-user
+  NSIS `setup.exe`. GitHub's Windows machine builds, installs and uses it on synthetic images.
+  No person has used it yet, and its counts on real images have not been compared with
+  Linux. The lab will test it on a Windows 11 PC that is not on the university network.
 - **Live/dead counting (no reference counts yet).** `live_dead.py` and the Live/dead page.
   Images: `inputsTest/phlorescent/LIVEDEAD_MRT_TS_CPS_CDS_20261211/`, 148 fields. The user's
   decisions (2026-12-21): count any head that can be told from the black background, however

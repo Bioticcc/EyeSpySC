@@ -2,7 +2,8 @@
 
 EyeSpySC is MIT-licensed (see `LICENSE`). The release package contains two
 programs: the desktop app, `/usr/bin/eyespysc-desktop`, and the counting
-command, `/usr/bin/eyespysc`. On a Mac, both are inside `EyeSpySC.app/Contents/MacOS/`.
+command, `/usr/bin/eyespysc`. On a Mac, both are inside `EyeSpySC.app/Contents/MacOS/`. On Windows, both
+are in `%LOCALAPPDATA%\EyeSpySC\`, with `.exe` names.
 
 ## Counting command (`/usr/bin/eyespysc`)
 
@@ -36,7 +37,8 @@ React DOM 18.3.1 (MIT) and the Tauri JavaScript API and dialog plugin
 (MIT or Apache-2.0), at the versions in `desktop/package-lock.json`. The app
 uses the system WebKitGTK and GTK libraries (LGPL), which `apt` installs as
 package dependencies; they are not bundled. The Mac app uses the WebKit that is part of
-macOS. The house-style CSS and the
+macOS. The Windows app uses Microsoft Edge WebView2, which is part of Windows 11; the
+installer carries Microsoft's WebView2 bootstrapper for computers without it. The house-style CSS and the
 title-bar and folder-opener code are adapted from Missus Tom, a Yan Lab project
 (MIT).
 
@@ -48,6 +50,7 @@ The app icon and logo are the developer's own artwork.
 (github.com/Bioticcc/SCP-SpermColorPixels), a Yan Lab project; its header
 records the source commit.
 
-EyeSpySC downloads nothing at install or run time. Release artifacts contain no
+EyeSpySC downloads nothing at install or run time, with one exception: on a Windows
+computer without WebView2, the installer downloads it from Microsoft. Release artifacts contain no
 microscope images, counts, annotations, generated outputs, logs, credentials,
 or runtime state.

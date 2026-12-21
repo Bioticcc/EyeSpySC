@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Also builds the Mac and Windows sidecars. On Windows, run it in Git Bash.
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-backend_root="${repository_root}/backend"
 target="${1:-x86_64-unknown-linux-gnu}"
-sidecar_python="${EYESPYSC_SIDECAR_PYTHON:-${backend_root}/.venv/bin/python}"
+venv_programs=".venv/bin"
+exe=""
+if [[ "${target}" == *-windows-* ]]; then
+  # Python does not understand Git Bash paths such as /c/Users.
+  repository_root="$(cygpath --mixed "${repository_root}")"
+  venv_programs=".venv/Scripts"
+  exe=".exe"
+fi
+backend_root="${repository_root}/backend"
+sidecar_python="${EYESPYSC_SIDECAR_PYTHON:-${backend_root}/${venv_programs}/python${exe}}"
 
-if [[ "${sidecar_python}" != /* ]]; then
+if [[ "${sidecar_python}" != /* && "${sidecar_python}" != [A-Za-z]:* ]]; then
   sidecar_python="$(pwd -P)/${sidecar_python}"
 fi
 
 case "${target}" in
   x86_64-unknown-linux-gnu)
     ;;
-  # PyInstaller cannot cross-compile: build each Mac target on a Mac of that kind.
-  aarch64-apple-darwin | x86_64-apple-darwin)
+  # PyInstaller cannot cross-compile: build each target on that kind of computer.
+  aarch64-apple-darwin | x86_64-apple-darwin | x86_64-pc-windows-msvc)
     ;;
   *)
     echo "Unsupported target: ${target}" >&2
@@ -57,5 +66,6 @@ cd "${backend_root}"
 # /usr/bin/eyespysc, the same command the CLI-only releases shipped.
 desktop_binaries="${repository_root}/desktop/src-tauri/binaries"
 mkdir -p "${desktop_binaries}"
-install -m 0755 "${backend_root}/dist/sidecars/eyespysc-cli-${target}" \
-  "${desktop_binaries}/eyespysc-${target}"
+cp "${backend_root}/dist/sidecars/eyespysc-cli-${target}${exe}" \
+  "${desktop_binaries}/eyespysc-${target}${exe}"
+chmod 0755 "${desktop_binaries}/eyespysc-${target}${exe}"

@@ -4,6 +4,9 @@ set -Eeuo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 project_root=$(cd "${script_dir}/.." && pwd)
 venv_bin="${project_root}/backend/.venv/bin"
+if [[ -d "${project_root}/backend/.venv/Scripts" ]]; then
+  venv_bin="${project_root}/backend/.venv/Scripts" # Windows
+fi
 
 if [[ ! -x "${venv_bin}/pytest" ]]; then
   echo "Missing backend development environment (run: make backend-install)." >&2

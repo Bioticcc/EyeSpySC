@@ -1,5 +1,7 @@
 import csv
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +12,7 @@ from unittest import mock
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from eyespysc import __version__
 from eyespysc import sperm_count as sc
@@ -474,7 +477,57 @@ class CommandLineTests(unittest.TestCase):
         img, rng = blank(seed)
         draw_sperm(img, (150, 200), 20)
         path.parent.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(path), finish(img, rng))
+        # Not cv2.imwrite: it cannot open every path on Windows.
+        Image.fromarray(finish(img, rng)).save(path)
+
+    def test_names_from_any_language_work_with_a_windows_code_page(self):
+        # Windows gives a program run by the desktop app its code page, not UTF-8. A code page
+        # without these letters stopped the run, or gave the app an error it could not read.
+        windows_like = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        with tempfile.TemporaryDirectory() as tmp:
+            inputs = Path(tmp) / "in" / "Müller 精子"
+            self.write_one_sperm(inputs / "é 1.png")
+            out = Path(tmp) / "résultats 精子"
+            args = [sys.executable, "-m", "eyespysc", "--output-root", str(out), "--input"]
+            done = subprocess.run(
+                [*args, str(inputs.parent)], capture_output=True, env=windows_like, check=False
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("Müller 精子/é 1.png: 1 sperm", done.stdout.decode("utf-8"))
+            self.assertIn("Müller 精子", (out / "summary.csv").read_bytes().decode("utf-8"))
+            labels = out / "Müller 精子" / "é 1" / "instance_labels.png"
+            self.assertEqual(np.asarray(Image.open(labels)).max(), 1)
+
+            missing = inputs / "精子 none"
+            done = subprocess.run(
+                [*args, str(missing), "--overwrite"],
+                capture_output=True, env=windows_like, check=False,
+            )  # fmt: skip
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("No images found under", done.stderr.decode("utf-8"))
+            self.assertIn("精子 none", done.stderr.decode("utf-8"))
+
+    def test_files_are_written_as_utf8_whatever_the_system_uses(self):
+        source = Path(sc.__file__).parent
+        for module in source.glob("*.py"):
+            text = module.read_text(encoding="utf-8")
+            for call in re.findall(r"\.open\(\"w\".*?\)", text):
+                self.assertIn('encoding="utf-8"', call, module.name)
+            # cv2.imwrite cannot open every Windows path, and only returns False.
+            self.assertNotIn("cv2.imwrite(", text, module.name)
+
+    def test_label_images_match_what_opencv_writes(self):
+        labels = np.arange(600, dtype=np.uint16).reshape(20, 30)
+        with tempfile.TemporaryDirectory() as tmp:
+            sc.write_png(Path(tmp) / "a.png", labels)
+            cv2.imwrite(str(Path(tmp) / "b.png"), labels)
+            self.assertEqual((Path(tmp) / "a.png").read_bytes(), (Path(tmp) / "b.png").read_bytes())
+
+    def test_image_names_use_forward_slashes_on_every_system(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write_one_sperm(Path(tmp) / "session" / "a.png")
+            ((_, _, name),) = sc.plan_outputs([Path(tmp)], Path("out"))
+            self.assertEqual(name, "session/a.png")
 
     def test_json_progress_reports_each_image(self):
         with tempfile.TemporaryDirectory() as tmp:

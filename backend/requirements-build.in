@@ -5,8 +5,13 @@ numpy==2.2.6
 opencv-python-headless==4.13.0.92
 Pillow==12.2.0
 pyinstaller==6.11.1
-# PyInstaller needs this on macOS only. Listed for both so one lock file serves both.
+# PyInstaller needs macholib on macOS only, and pefile and pywin32-ctypes on Windows only.
+# pytest needs colorama on Windows only. Listed for every system so one lock file serves all.
 macholib==1.16.4
+# Not pefile 2024.8.26: PyInstaller refuses it.
+pefile==2023.2.7
+pywin32-ctypes==0.2.3
+colorama==0.4.6
 # PyInstaller's pkg_resources runtime hook imports this on Python 3.11.
 backports.tarfile==1.2.0; python_version < '3.12'
 mypy==1.20.2

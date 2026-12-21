@@ -31,7 +31,7 @@ import {
   readCsvFile,
   writeCsvFile,
 } from "./native";
-import { baseName } from "./stats";
+import { baseName, joinPath } from "./stats";
 import { message, plural } from "./text";
 
 type Item = { name: string; preview: string; thumb?: string; width: number; height: number };
@@ -166,7 +166,7 @@ export function HandCountPage({ active }: { active: boolean }) {
     setError("");
     try {
       await saves.current;
-      const path = isNew ? await chooseNewCsv(`${folder}/hand_counts.csv`) : await chooseCsv(folder);
+      const path = isNew ? await chooseNewCsv(joinPath(folder, "hand_counts.csv")) : await chooseCsv(folder);
       await openCsv(path, isNew);
     } catch (reason) {
       setError(message(reason));

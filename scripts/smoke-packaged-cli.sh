@@ -14,6 +14,9 @@ cli=$1
 expected_revision=${2:-}
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dev_python="${repository_root}/backend/.venv/bin/python"
+if [[ -d "${repository_root}/backend/.venv/Scripts" ]]; then
+  dev_python="${repository_root}/backend/.venv/Scripts/python" # Windows
+fi
 
 if [[ ! -x "${cli}" ]]; then
   echo "Packaged CLI is not executable: ${cli}" >&2
@@ -26,9 +29,9 @@ trap 'rm -rf "${temporary_root}"' EXIT INT TERM
 mkdir -p "${temporary_root}/home" "${temporary_root}/in"
 
 expected_version=$(
-  "${dev_python}" -c 'import eyespysc; print(eyespysc.__version__)'
+  "${dev_python}" -c 'import eyespysc; print(eyespysc.__version__)' | tr -d '\r'
 )
-version_output=$(cd "${temporary_root}" && HOME="${temporary_root}/home" "${cli}" --version)
+version_output=$(cd "${temporary_root}" && HOME="${temporary_root}/home" "${cli}" --version | tr -d '\r')
 # Without an expected revision, accept any build suffix.
 expected_output="eyespysc ${expected_version}"
 if [[ -n "${expected_revision}" ]]; then
@@ -60,7 +63,7 @@ PY
   cd "${temporary_root}"
   HOME="${temporary_root}/home" "${cli}" --input in --output-root out > run.log
 )
-python3 - "${temporary_root}/out" <<'PY'
+"${dev_python}" - "${temporary_root}/out" <<'PY'
 import csv
 import sys
 from pathlib import Path
@@ -84,7 +87,7 @@ PY
   HOME="${temporary_root}/home" "${cli}" --input in --output-root previews \
     --preview-only --json-progress > previews.jsonl
 )
-python3 - "${temporary_root}/previews.jsonl" <<'PY'
+"${dev_python}" - "${temporary_root}/previews.jsonl" <<'PY'
 import json
 import sys
 from pathlib import Path

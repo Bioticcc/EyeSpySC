@@ -19,6 +19,7 @@ import {
   countTable,
   folderTimestamp,
   formatNumber,
+  joinPath,
   parentPath,
   percentLive,
   STAINS,
@@ -150,7 +151,7 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
 
   const count = async () => {
     if (!selection || !resultsParent) return;
-    const root = `${resultsParent}/${selection.base}${info.folderTag} ${folderTimestamp(new Date())}`;
+    const root = joinPath(resultsParent, `${selection.base}${info.folderTag} ${folderTimestamp(new Date())}`);
     setOutputRoot(root);
     setError("");
     setProgress({ done: 0, total: items.length });
@@ -402,7 +403,7 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                     </button>
                   </div>
                   <div className="path-box">
-                    {outputRoot || `${resultsParent}/${selection?.base ?? ""}${info.folderTag} (date and time)`}
+                    {outputRoot || (resultsParent && joinPath(resultsParent, `${selection?.base ?? ""}${info.folderTag} (date and time)`))}
                   </div>
                 </section>
                 {stain === "grayscale" && (

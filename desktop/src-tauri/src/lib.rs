@@ -4,6 +4,7 @@
 //! window unchanged.
 
 use std::collections::VecDeque;
+use std::env::consts::EXE_SUFFIX;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -13,10 +14,63 @@ use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, RunEvent};
 
+#[cfg(windows)]
+mod windows_job;
+
+/// A running CLI. Dropping the job on Windows stops every process of that run.
+struct CliProcess {
+    child: Child,
+    #[cfg(windows)]
+    _job: windows_job::Job,
+}
+
+impl CliProcess {
+    fn start(mut command: Command) -> std::io::Result<Self> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // The CLI is a console program: without this, each run opens a console window.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
+            match windows_job::Job::holding(&child) {
+                Ok(job) => Ok(Self { child, _job: job }),
+                Err(error) => {
+                    let _ = child.kill();
+                    Err(error)
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        Ok(Self { child: command.spawn()? })
+    }
+
+    /// The packaged CLI runs as two processes, and `kill` ends only the first. On Windows
+    /// the job ends both.
+    fn stop(&mut self) {
+        #[cfg(windows)]
+        self._job.stop();
+        let _ = self.child.kill();
+    }
+}
+
 /// The one CLI process that may run at a time (previews or a count).
 #[derive(Default)]
 struct RunState {
-    child: Arc<Mutex<Option<Child>>>,
+    child: Arc<Mutex<Option<CliProcess>>>,
+}
+
+/// The CLI in a folder of programs: `eyespysc`, or `eyespysc.exe` on Windows.
+fn cli_in(directory: &Path, exe_suffix: &str) -> PathBuf {
+    directory.join(format!("eyespysc{exe_suffix}"))
+}
+
+/// Where a Python virtualenv keeps its programs.
+fn virtualenv_programs(windows: bool) -> &'static str {
+    if windows {
+        "Scripts"
+    } else {
+        "bin"
+    }
 }
 
 /// Packaged builds install the CLI next to the app binary (`/usr/bin/eyespysc`).
@@ -26,14 +80,17 @@ fn cli_path() -> Result<PathBuf, String> {
         if let Some(path) = std::env::var_os("EYESPYSC_CLI") {
             return Ok(PathBuf::from(path));
         }
-        return Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend/.venv/bin/eyespysc"));
+        let programs = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../backend/.venv")
+            .join(virtualenv_programs(cfg!(windows)));
+        return Ok(cli_in(&programs, EXE_SUFFIX));
     }
     let executable = std::env::current_exe()
         .map_err(|error| format!("Could not locate the EyeSpySC program: {error}"))?;
     let directory = executable
         .parent()
         .ok_or("Could not locate the EyeSpySC program folder.")?;
-    Ok(directory.join("eyespysc"))
+    Ok(cli_in(directory, EXE_SUFFIX))
 }
 
 /// The last lines the CLI wrote to stderr, for error messages.
@@ -60,23 +117,26 @@ fn run_cli(state: &RunState, args: Vec<String>, on_event: &Channel<Value>) -> Re
     if slot.is_some() {
         return Err("EyeSpySC is already working on images. Wait for it to finish.".to_string());
     }
-    let mut child = Command::new(&cli)
+    let mut command = Command::new(&cli);
+    command
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    let mut process = CliProcess::start(command)
         .map_err(|error| format!("Could not start the counting program: {error}"))?;
-    let stdout = child.stdout.take().ok_or("The counting program has no output.")?;
-    let mut stderr = child.stderr.take().ok_or("The counting program has no error output.")?;
-    *slot = Some(child);
+    let stdout = process.child.stdout.take().ok_or("The counting program has no output.")?;
+    let mut stderr =
+        process.child.stderr.take().ok_or("The counting program has no error output.")?;
+    *slot = Some(process);
     drop(slot);
 
     let stderr_reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
+        // Libraries can print other encodings, which must not hide the CLI's own message.
+        let mut bytes = Vec::new();
+        let _ = stderr.read_to_end(&mut bytes);
         let mut tail = VecDeque::new();
-        for line in text.lines() {
+        for line in String::from_utf8_lossy(&bytes).lines() {
             tail.push_back(line.to_string());
             if tail.len() > 20 {
                 tail.pop_front();
@@ -98,11 +158,11 @@ fn run_cli(state: &RunState, args: Vec<String>, on_event: &Channel<Value>) -> Re
     let status = {
         let mut slot = state.child.lock().map_err(|_| "Run state is unavailable.")?;
         let status = match slot.as_mut() {
-            Some(child) => {
+            Some(process) => {
                 if send_error.is_some() {
-                    let _ = child.kill();
+                    process.stop();
                 }
-                child.wait().map_err(|error| error.to_string())
+                process.child.wait().map_err(|error| error.to_string())
             }
             None => Err("The run was stopped.".to_string()),
         };
@@ -285,28 +345,62 @@ fn read_csv_file(path: String) -> Result<Option<String>, String> {
     }
 }
 
-/// Replace a CSV file in one step, so a crash never leaves half a file.
-#[tauri::command]
+/// Whether Windows refused because another program has the file open: access denied (5),
+/// sharing violation (32) or lock violation (33). Other systems do not lock files this way.
+fn is_locked(error: &std::io::Error, windows: bool) -> bool {
+    windows && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// Rename a file, trying again for about a second while it is locked: virus scanners and
+/// cloud folders open new files for a moment.
+fn rename_when_free(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(error) if is_locked(&error, cfg!(windows)) && tries < 10 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn save_error(path: &str, error: &std::io::Error, windows: bool) -> String {
+    if is_locked(error, windows) {
+        return format!(
+            "{path} is open in another program, such as Excel, or cannot be changed. \
+             Close it there, then save again. Your marks are kept here until then."
+        );
+    }
+    format!("Could not save {path}: {error}")
+}
+
+/// Replace a CSV file in one step, so a crash never leaves half a file. Runs off the main
+/// thread, because it may wait for a locked file.
+#[tauri::command(async)]
 fn write_csv_file(path: String, contents: String) -> Result<(), String> {
     let file = csv_path(&path)?;
     let mut draft = file.clone().into_os_string();
     draft.push(".saving");
     let draft = PathBuf::from(draft);
     std::fs::write(&draft, contents)
-        .and_then(|()| std::fs::rename(&draft, &file))
+        .and_then(|()| rename_when_free(&draft, &file))
         .map_err(|error| {
             let _ = std::fs::remove_file(&draft);
-            format!("Could not save {path}: {error}")
+            save_error(&path, &error, cfg!(windows))
         })
 }
 
 // Copied from Missus Tom (desktop/src-tauri/src/lib.rs, v0.4.8): WSL-aware folder opener.
-// The macOS opener is EyeSpySC's own.
+// The macOS and Windows openers are EyeSpySC's own.
+#[cfg(not(windows))]
 fn is_wsl_release(release: &str) -> bool {
     let release = release.to_ascii_lowercase();
     release.contains("microsoft") || release.contains("wsl")
 }
 
+#[cfg(not(windows))]
 fn is_wsl() -> bool {
     if std::env::var_os("WSL_DISTRO_NAME").is_some() {
         return true;
@@ -322,6 +416,33 @@ fn open_directory_blocking(path: &str) -> Result<(), String> {
     if !requested.is_absolute() {
         return Err("The folder path must be absolute.".to_string());
     }
+    #[cfg(windows)]
+    return open_in_explorer(requested);
+    #[cfg(not(windows))]
+    open_with_system_opener(requested)
+}
+
+/// Not `canonicalize`: Explorer cannot open the `\\?\C:\...` paths it returns.
+#[cfg(windows)]
+fn open_in_explorer(requested: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    if !requested.is_dir() {
+        return Err(format!("Could not find the folder: {}", requested.display()));
+    }
+    let folder = std::path::absolute(requested)
+        .map_err(|error| format!("Could not find the folder: {error}"))?;
+    // Explorer splits its arguments at commas unless they are quoted, and Rust quotes only
+    // for spaces. It can also exit non-zero after opening the folder, so a successful start
+    // is the success signal.
+    Command::new("explorer.exe")
+        .raw_arg(format!("\"{}\"", folder.display()))
+        .spawn()
+        .map_err(|error| format!("Could not start Explorer: {error}"))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn open_with_system_opener(requested: &Path) -> Result<(), String> {
     let canonical = requested
         .canonicalize()
         .map_err(|error| format!("Could not find the folder: {error}"))?;
@@ -369,9 +490,9 @@ async fn open_directory(path: String) -> Result<(), String> {
 
 fn stop_running_cli(state: &RunState) {
     if let Ok(mut slot) = state.child.lock() {
-        if let Some(child) = slot.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(process) = slot.as_mut() {
+            process.stop();
+            let _ = process.child.wait();
         }
         *slot = None;
     }
@@ -419,9 +540,14 @@ mod tests {
     fn input_args_require_absolute_paths() {
         assert!(input_args(&[]).is_err());
         assert!(input_args(&["relative.tif".to_string()]).is_err());
+        let [image, folder] = if cfg!(windows) {
+            [r"C:\data\a.tif", r"\\server\data\b"]
+        } else {
+            ["/data/a.tif", "/data/b"]
+        };
         assert_eq!(
-            input_args(&["/data/a.tif".to_string(), "/data/b".to_string()]).unwrap(),
-            vec!["--input", "/data/a.tif", "--input", "/data/b"]
+            input_args(&[image.to_string(), folder.to_string()]).unwrap(),
+            vec!["--input", image, "--input", folder]
         );
     }
 
@@ -474,6 +600,76 @@ mod tests {
         assert!(write_csv_file("counts.csv".to_string(), String::new()).is_err());
     }
 
+    #[test]
+    fn cli_names_per_system() {
+        assert_eq!(cli_in(Path::new("app"), ".exe"), Path::new("app").join("eyespysc.exe"));
+        assert_eq!(cli_in(Path::new("app"), ""), Path::new("app").join("eyespysc"));
+        assert_eq!(virtualenv_programs(true), "Scripts");
+        assert_eq!(virtualenv_programs(false), "bin");
+    }
+
+    #[test]
+    fn a_locked_file_gets_a_clear_message() {
+        for code in [5, 32, 33] {
+            let error = std::io::Error::from_raw_os_error(code);
+            assert!(save_error("C:\\a.csv", &error, true).contains("open in another program"));
+            assert!(save_error("/a.csv", &error, false).starts_with("Could not save /a.csv: "));
+        }
+        let missing = std::io::Error::from_raw_os_error(2);
+        assert!(save_error("C:\\a.csv", &missing, true).starts_with("Could not save"));
+    }
+
+    /// Excel lets others read an open CSV file, but not replace it.
+    #[cfg(windows)]
+    #[test]
+    fn a_csv_file_open_in_excel_is_left_as_it_was() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let folder = std::env::temp_dir().join(format!("eyespysc-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("é counts.csv").to_string_lossy().into_owned();
+        write_csv_file(path.clone(), "image,hand_count\n".to_string()).unwrap();
+        let excel = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&path)
+            .unwrap();
+        let error = write_csv_file(path.clone(), "changed\n".to_string()).unwrap_err();
+        assert!(error.contains("open in another program"), "{error}");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        drop(excel);
+        assert_eq!(read_csv_file(path.clone()).unwrap().unwrap(), "image,hand_count\n");
+        write_csv_file(path.clone(), "changed\n".to_string()).unwrap();
+        assert_eq!(read_csv_file(path).unwrap().unwrap(), "changed\n");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Like the packaged CLI: a program that waits for a second copy of itself.
+    #[cfg(windows)]
+    #[test]
+    fn stopping_a_run_also_stops_its_second_process() {
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/d", "/c", "ping -n 60 127.0.0.1"])
+            .stdout(Stdio::piped());
+        let mut process = CliProcess::start(command).unwrap();
+        // ping holds the pipe open until it ends, so reading to the end waits for it.
+        let mut stdout = BufReader::new(process.child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.contains("127.0.0.1") {
+            line.clear();
+            assert!(stdout.read_line(&mut line).unwrap() > 0, "ping did not start");
+        }
+        let started = std::time::Instant::now();
+        process.stop();
+        let _ = process.child.wait();
+        let mut rest = String::new();
+        stdout.read_to_string(&mut rest).unwrap();
+        assert!(started.elapsed().as_secs() < 20, "the second process kept running");
+    }
+
+    #[cfg(not(windows))]
     #[test]
     fn wsl_release_detection() {
         assert!(is_wsl_release("5.15.167.4-microsoft-standard-WSL2"));

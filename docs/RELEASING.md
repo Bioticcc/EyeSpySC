@@ -36,8 +36,8 @@ git commit -m "EyeSpySC v0.1.0-rc.1: <short title>"
 git push origin main
 gh run list --branch main --limit 3      # wait for CI on this exact commit
 
-# Build and check Linux and both Macs on GitHub without publishing. Mac builds cannot be
-# tried locally, and a failed tag cannot be reused, so do this before tagging.
+# Build and check Linux, both Macs and Windows on GitHub without publishing. Mac and Windows
+# builds cannot be tried locally, and a failed tag cannot be reused, so do this before tagging.
 gh workflow run release.yml --ref main
 
 # 4. Tag the exact commit CI approved
@@ -52,9 +52,20 @@ Every release has one ZIP per platform, and is published only if all of them bui
 - `EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip` (a `.deb`)
 - `EyeSpySC_ver<version>_macOS_Apple-Silicon.zip` (a `.dmg`)
 - `EyeSpySC_ver<version>_macOS_Intel.zip` (a `.dmg`)
+- `EyeSpySC_ver<version>_Windows-x86_64.zip` (a `-setup.exe`)
 
 Each also holds `SHA256SUMS` and `installation.md`. The Mac app is signed ad hoc, not
-notarized, so users approve it once in System Settings. Versions containing `-` are published as prereleases.
+notarized, so users approve it once in System Settings. The Windows installer is not signed, so
+users choose **More info > Run anyway** once. Versions containing `-` are published as prereleases.
+
+The Windows installer is NSIS, not MSI, because MSI does not accept versions like
+`0.1.0-rc.11`. It installs per user. It carries Microsoft's small WebView2 installer
+(`embedBootstrapper`, about 2 MB) for computers that lack WebView2. Windows 11 always has it,
+so the full 127 MB offline copy is not worth the download.
+
+The Windows job also installs the app and uses it on synthetic images
+(`scripts/check-windows-app.mjs`). Its screenshots are the `windows-app-screenshots` artifact of
+the run. It does not check real images, the Windows file dialogs, or the unsigned-app warnings.
 
 | Situation | Tag |
 |---|---|

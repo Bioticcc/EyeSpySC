@@ -45,6 +45,20 @@ test("cells match images by path, longer path, file name, or name without extens
   assert.equal(matchImage("TS1_80", NAMES), null);
 });
 
+test("hand counts move between Windows, Mac and Linux", () => {
+  // Windows names, as the app gave them before it used "/" everywhere, and as it does now.
+  for (const names of [["day 1\\a.tif", "day 2\\a.tif"], ["day 1/a.tif", "day 2/a.tif"]]) {
+    for (const rows of ["image,hand_count\r\nday 1\\a.tif,3\r\nday 2\\a.tif,5\r\n", "image,hand_count\nday 1/a.tif,3\nday 2/a.tif,5\n"]) {
+      const saved = readMarks(rows, "", names);
+      assert.deepEqual(names.map((name) => totalSperm(saved.get(name)!.counts)), [3, 5]);
+      const next = clickMarks(NO_MARKS, "cell", { x: 1, y: 2 }, 3);
+      const files = writeMarks(rows, "", names[1], names, next);
+      assert.equal(parseCsv(files.counts).length, 3, "no second row for the same image");
+      assert.equal(readMarks(files.counts, files.points, names).get(names[1])?.points.length, 1);
+    }
+  }
+});
+
 test("a new file gets one row per counted image", () => {
   let text = setCount(NEW_COUNT_FILE, "TS1_804.tif", NAMES, "sperm", 3);
   text = setCount(text, "TS1_803.tif", NAMES, "sperm", 0);

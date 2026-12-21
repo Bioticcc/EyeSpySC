@@ -11,7 +11,8 @@
     "typecheck": "tsc -b --pretty false",
     "tauri": "tauri",
     "tauri:release": "VITE_BUILD_REVISION=\"${VITE_BUILD_REVISION:-$(git rev-parse HEAD)}\" tauri build --config src-tauri/tauri.release.conf.json --target x86_64-unknown-linux-gnu",
-    "tauri:release:macos": "VITE_BUILD_REVISION=\"${VITE_BUILD_REVISION:-$(git rev-parse HEAD)}\" tauri build --config src-tauri/tauri.release.macos.conf.json"
+    "tauri:release:macos": "VITE_BUILD_REVISION=\"${VITE_BUILD_REVISION:-$(git rev-parse HEAD)}\" tauri build --config src-tauri/tauri.release.macos.conf.json",
+    "tauri:release:windows": "node tauriReleaseWindows.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1",

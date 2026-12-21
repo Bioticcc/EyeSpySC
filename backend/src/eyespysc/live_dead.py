@@ -33,7 +33,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from .sperm_count import DEAD_COLOR, LIVE_COLOR, percent_live
+from .sperm_count import DEAD_COLOR, LIVE_COLOR, percent_live, write_png
 
 LIVE_DEAD_MAGNIFICATION = 20.0
 # Settings are in pixels at this long side (0.486 um per pixel). Larger captures of the same
@@ -578,7 +578,7 @@ def write_live_dead_outputs(
     if not minimal:
         mask = ((labels > 0) * 255).astype(np.uint8)
         Image.fromarray(full_size(mask)).save(out_dir / "sperm_mask.png")
-        cv2.imwrite(str(out_dir / "instance_labels.png"), full_size(labels))
-        with (out_dir / "instances.json").open("w") as handle:
+        write_png(out_dir / "instance_labels.png", full_size(labels))
+        with (out_dir / "instances.json").open("w", encoding="utf-8") as handle:
             json.dump({"summary": summary, "heads": heads}, handle, indent=2)
     return summary

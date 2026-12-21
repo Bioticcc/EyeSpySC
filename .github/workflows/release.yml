@@ -258,10 +258,126 @@ jobs:
           path: release-artifacts/*.zip
           if-no-files-found: error
 
+  windows:
+    name: Build Windows x86_64 release
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAURI_TARGET: x86_64-pc-windows-msvc
+      VITE_BUILD_REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Select pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal
+          rustup default 1.98.0
+      - name: Create backend build environment
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/Scripts/python -m pip install --require-hashes -r backend/requirements-build.lock
+          backend/.venv/Scripts/python -m pip install --no-deps -e ./backend
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Run application checks
+        run: ./scripts/check.sh
+      - name: Test desktop shell
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      - name: Build and smoke the command-line sidecar
+        run: |
+          bash scripts/build-linux-sidecars.sh "${TAURI_TARGET}"
+          bash scripts/smoke-packaged-cli.sh \
+            "backend/dist/sidecars/eyespysc-cli-${TAURI_TARGET}.exe" "${GITHUB_SHA}"
+      - name: Build the installer
+        working-directory: desktop
+        run: npm run tauri:release:windows
+      - name: Verify the installer and collect release artifacts
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          release_version=$(node -p "require('./desktop/package.json').version")
+          if [[ "${REF_TYPE}" == "tag" && "${RELEASE_TAG}" != "v${release_version}" ]]; then
+            echo "Tag ${RELEASE_TAG} does not match package version ${release_version}." >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          setups=("desktop/src-tauri/target/${TAURI_TARGET}/release/bundle/nsis/"*-setup.exe)
+          if (( ${#setups[@]} != 1 )); then
+            echo "Expected exactly one installer; found ${#setups[@]}." >&2
+            exit 1
+          fi
+          if ! grep -rqF "${GITHUB_SHA}" desktop/dist/assets; then
+            echo "The desktop build does not contain build revision ${GITHUB_SHA}." >&2
+            exit 1
+          fi
+          # Windows would ask for an administrator if the installer said it needs one.
+          if ! grep -qaF 'level="asInvoker"' "${setups[0]}"; then
+            echo "The installer does not run as a normal user." >&2
+            exit 1
+          fi
+          bash scripts/create-windows-release-zip.sh "${release_version}" "${setups[0]}" release-artifacts
+      # The rest uses the installer exactly as it is in the ZIP.
+      - name: Install without questions
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item release-artifacts/*.zip) "$env:RUNNER_TEMP/download"
+          $setup = Get-Item "$env:RUNNER_TEMP/download/*-setup.exe"
+          $done = Start-Process $setup -ArgumentList "/S" -Wait -PassThru
+          if ($done.ExitCode -ne 0) { throw "The installer ended with $($done.ExitCode)." }
+          $found = (Get-ChildItem "$env:LOCALAPPDATA/EyeSpySC" -Recurse -File -Name | Sort-Object) -join " "
+          $expected = "eyespysc-desktop.exe eyespysc.exe LICENSE.txt THIRD_PARTY_NOTICES.md uninstall.exe"
+          if ($found -ne $expected) { throw "Unexpected installed files: $found" }
+          if (-not (Get-ChildItem "$env:APPDATA/Microsoft/Windows/Start Menu/Programs" -Recurse -Filter EyeSpySC.lnk)) {
+            throw "There is no Start menu entry."
+          }
+      - name: Smoke the installed command
+        run: bash scripts/smoke-packaged-cli.sh "$(cygpath "${LOCALAPPDATA}")/EyeSpySC/eyespysc.exe" "${GITHUB_SHA}"
+      - name: Use the installed app
+        run: |
+          node scripts/check-windows-app.mjs "$(cygpath -w "${LOCALAPPDATA}")\\EyeSpySC\\eyespysc-desktop.exe" \
+            backend/.venv/Scripts/python.exe "$(cygpath -w "${RUNNER_TEMP}")\\app-check"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          # Synthetic images only. Not named like the release ZIPs, so publish never takes it.
+          name: windows-app-screenshots
+          path: ${{ runner.temp }}/app-check/screens/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Uninstall without questions
+        shell: pwsh
+        run: |
+          Start-Process "$env:LOCALAPPDATA/EyeSpySC/uninstall.exe" -ArgumentList "/S" -Wait
+          # The uninstaller finishes in a copy of itself.
+          foreach ($second in 1..30) {
+            if (-not (Test-Path "$env:LOCALAPPDATA/EyeSpySC")) { exit 0 }
+            Start-Sleep 1
+          }
+          throw "Files are left after uninstalling: $(Get-ChildItem "$env:LOCALAPPDATA/EyeSpySC" -Name)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eyespysc-windows-release-${{ github.ref_name }}
+          path: release-artifacts/*.zip
+          if-no-files-found: error
+
   # Every release has all platforms: nothing is published unless every build passed.
   publish:
     name: Publish GitHub release
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     permissions:
@@ -283,6 +399,7 @@ jobs:
             "EyeSpySC_ver${release_version}_Linux-x86_64_Ubuntu-Debian.zip"
             "EyeSpySC_ver${release_version}_macOS_Apple-Silicon.zip"
             "EyeSpySC_ver${release_version}_macOS_Intel.zip"
+            "EyeSpySC_ver${release_version}_Windows-x86_64.zip"
           )
           cd release-artifacts
           if ! diff <(printf '%s\n' "${zip_names[@]}" | sort) <(ls | sort); then

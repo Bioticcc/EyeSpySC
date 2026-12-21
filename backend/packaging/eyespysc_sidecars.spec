@@ -1,4 +1,4 @@
-"""Build the Linux eyespysc command-line sidecar."""
+"""Build the eyespysc command-line sidecar for the system this runs on."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ if not resource_stage.is_dir():
     raise SystemExit(f"Resource staging directory is missing: {resource_stage}")
 
 backend_root = Path(SPECPATH).resolve().parent  # noqa: F821 (defined by PyInstaller)
+icon = backend_root.parent / "desktop" / "src-tauri" / "icons" / "icon.ico"
 
 analysis = Analysis(
     [str(backend_root / "packaging" / "eyespysc_entry.py")],
@@ -36,6 +37,10 @@ EXE(
     analysis.binaries,
     analysis.zipfiles,
     analysis.datas,
+    # PyInstaller adds .exe on Windows.
     name=f"eyespysc-cli-{target}",
+    icon=str(icon) if "windows" in target else None,
     console=True,
+    # Compressed programs look suspicious to Windows virus scanners.
+    upx=False,
 )

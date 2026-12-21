@@ -32,9 +32,17 @@ the installer, `SHA256SUMS`, and `installation.md`. No Python is needed.
 
 | Computer | ZIP |
 |---|---|
+| Windows 10 or 11 (x86_64), after v0.1.0-rc.10 | `EyeSpySC_ver<version>_Windows-x86_64.zip` |
 | Ubuntu 22.04+, Debian 12+ (x86_64), or Windows 10/11 through WSL2 Ubuntu | `EyeSpySC_ver<version>_Linux-x86_64_Ubuntu-Debian.zip` |
 | Mac with Apple Silicon (M1 or newer), macOS 14+ | `EyeSpySC_ver<version>_macOS_Apple-Silicon.zip` |
 | Mac with an Intel processor, macOS 14+ | `EyeSpySC_ver<version>_macOS_Intel.zip` |
+
+**Windows.** Extract the ZIP and run the `-setup.exe`. It installs for you only, so it needs
+no administrator. The app is not signed, so Windows probably shows "Windows protected your
+PC" the first time: choose **More info**, then **Run anyway**. Computers with Smart App
+Control turned on, and some managed by a university or company, block unsigned apps with no
+such button. There, use WSL2 or another computer. The command-line tool is
+`%LOCALAPPDATA%\EyeSpySC\eyespysc.exe`. Uninstall under Settings → Apps → Installed apps.
 
 **Mac.** Open the `.dmg` and drag EyeSpySC onto Applications. The app is not registered
 with Apple, so the first time you open it, macOS blocks it: choose **Done**, then **Open
@@ -129,6 +137,10 @@ by live and dead, never both.
 together, so you can stop and continue later. Once an image has a typed sperm, a type it has
 none of is saved as 0.
 
+Close the CSV in Excel while you count. On Windows, Excel does not let other programs change
+a file it has open: the page then says so and keeps your marks. Close the file, then press
+**Save**.
+
 Older files keep working. Files made before v0.1.0-rc.8 have no `type`: their points are
 sperm. Sperm marked before the three types existed keep the type `sperm`, show in yellow, and
 still count toward `hand_count`. They are never given a type later. Open files with cells in
@@ -142,7 +154,7 @@ no type columns turns off every sperm click, because each one would be added on 
 
 Every run saves to a new folder, by default
 `~/EyeSpySC results/<folder name> <date time>/` ("Change…" picks another
-place). It contains `summary.csv`, `batch_stats.csv` and, per image, `original.png`,
+place; on Windows the default is `C:\Users\<you>\EyeSpySC results\`). It contains `summary.csv`, `batch_stats.csv` and, per image, `original.png`,
 `overlay.png`, and `candidate_pixels.png` (the CLI's `--minimal` output).
 Silver-stain runs add "silver" to the folder name, live/dead runs "live-dead". Earlier
 results are never overwritten. The magnification is fixed per page: 20x for grayscale and

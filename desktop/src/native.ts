@@ -65,7 +65,7 @@ export async function chooseImages(): Promise<string[] | null> {
 
 export async function homeFolder(): Promise<string> {
   requireDesktop("Finding the home folder");
-  return (await homeDir()).replace(/\/+$/, "");
+  return homeDir();
 }
 
 /** Each page keeps its own previews. "hand" previews are in color and near full size;
