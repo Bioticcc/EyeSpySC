@@ -38,6 +38,8 @@ validation status. Read it before changing behavior.
 - `backend/src/eyespysc/scp_helpers.py`: 4 functions copied unchanged from SCP
   (the header records the source commit). Do not edit them without recording
   the change. mypy strict is relaxed for this module only, to keep it verbatim.
+- `backend/src/eyespysc/cell_count.py`: smooth round non-sperm cells (`round_cells`), found
+  apart from sperm and drawn in white. It must not change any sperm count.
 - `backend/src/eyespysc/tail_tracing.py`: for crowded images with bright halos. `--method auto`
   (default in the CLI and the app) traces, then uses the standard method if tracing finds
   fewer than `AUTO_MIN_HEADS`. The standard method must not change when tracing does.
@@ -111,6 +113,16 @@ input images.
 
 ## Status (2026-12-09, newest first)
 
+- **Round cell counter (committed 2026-12-21, not in a release yet).** `cell_count.py` counts smooth round
+  cells only; the user chose to leave grainy clumps out for now (2026-12-09). Reference: a lab
+  member's clicks on all 89 CD1 images,
+  `inputsTest/CD1_TS_CPS_20261202/cells_*_2026-12-09.csv` and `_points.csv` (renamed from
+  `inputsTest/hand_counts*.csv`). The clicks cover all cell types; the round subset for 24
+  images is `outputs/cells_2026-12-09/round_reference.csv`. Holdout: 62 found against 56
+  round, about a third missed. Sperm counts and the regression baseline are unchanged. Cells
+  do not help the sperm count (tested; see `docs/Dev_Diary.md`).
+  - Open with the user: do small round bodies (under ~24 px across) count as cells, and should
+    `round_cells` be shown for weak-halo images, where it misses faint cells?
 - **v0.1.0-rc.9** adds typed clicks to the Hand count page (Shift+click loose head,
   Ctrl+click or Option+click tail with no head). It also tightens the line mask: `ridge_low_k`
   2.1 → 3.36 and `ridge_close_px` 5 → 3.

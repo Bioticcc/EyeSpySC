@@ -334,10 +334,10 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
             </div>
             {isCounted && showOverlay && (
               <ul className="color-key" aria-label="Overlay color key">
-                {colorKey.map(({ label, rgb, ring }) => (
+                {colorKey.map(({ label, rgb, ring, onGray }) => (
                   <li key={label}>
                     <i
-                      className={ring ? "swatch ring" : "swatch"}
+                      className={["swatch", ring && "ring", onGray && "on-gray"].filter(Boolean).join(" ")}
                       style={ring ? { borderColor: `rgb(${rgb.join(",")})` } : { background: `rgb(${rgb.join(",")})` }}
                       aria-hidden="true"
                     />
@@ -447,6 +447,9 @@ export function CountPage({ stain, active, resultsParent, onChangeResultsFolder 
                       )}
                       {info.barelyVisible && item.summary.barely_visible !== null && (
                         <div className="kv"><span>Barely visible, not in total</span><b>{item.summary.barely_visible}</b></div>
+                      )}
+                      {item.summary.round_cells != null && (
+                        <div className="kv kv-gap"><span>Round cells, not sperm</span><b>{item.summary.round_cells}</b></div>
                       )}
                       {item.summary.method && (
                         <div className="kv kv-gap">

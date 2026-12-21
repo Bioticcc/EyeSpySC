@@ -373,6 +373,35 @@ found these errors:
   tail-less (the total is the same).
 - Short curls of tan debris longer than about 150 px count as head-less tails.
 
+## Round cells (`backend/src/eyespysc/cell_count.py`)
+
+Every 20x grayscale image also gets a count of **smooth round non-sperm cells**: an even,
+dark body with a round outline and a bright halo. Irregular grainy clumps are left out on
+purpose for now, and so are round bodies under about 24 px across, which the lab does not
+mark as cells. Cells are found on their own and do not change the sperm counts.
+
+1. **Circles.** A circle search on the edges (Hough gradient) finds candidates with a radius
+   of 12–42 px. Working on edges keeps a cell whole when a tail lies across it, and keeps
+   touching cells apart.
+2. **Checks.** A circle is a cell when its middle is dark (at least 4 noise units) and even
+   (median high-pass deviation at most 2 noise units), the ring just outside it is bright
+   (at least 4) and mostly free of dark pixels, and its edge goes from dark to bright.
+   Grainy clumps fail the evenness check.
+3. **One per cell.** Of two circles on one cell, the one with the sharper edge is kept.
+
+The overlay outlines each cell in white, a color no sperm type uses.
+
+**Validation status.** A lab member clicked every cell in the 89 CD1 images. The clicks in 24
+of them were sorted by eye into round, grainy, and unclear. The thresholds were chosen on
+12 images and checked on the other 12, where the counter found 62 round cells against 56
+(mean difference 1.2 cells per image). About a third of round cells are still missed, and
+some found cells are small round cells that the clicks left out. Weak-halo images (the
+2023-2024 sets) have no cell reference, and there the counter misses faint cells. Other
+magnifications are not measured (`round_cells` is empty).
+
+Cells barely help the sperm count. Dropping heads inside a found cell removed 2 of 86
+extra heads on 7 hand-counted TS images, so the sperm counts are left as they are.
+
 ## Setup
 
 Requires Python 3.11+, and for the desktop app Node.js 22 and the Rust
@@ -452,9 +481,10 @@ backend/.venv/bin/eyespysc --input inputsTest --output-root outputs/runFull \
 
 `<output-root>/summary.csv` holds one row per image: `total_sperm`, `intact`,
 `tailless`, `headless`, `total_heads`, `total_tails`, `barely_visible`,
-`overlap_clusters`, `magnification`, `method` (`traced` or `standard`), `edge_tails`, and
-noise and threshold values. `barely_visible` is empty for traced images and `edge_tails` is
-empty for standard ones, because those methods do not measure them. Silver-stain
+`overlap_clusters`, `magnification`, `method` (`traced` or `standard`), `edge_tails`,
+`round_cells`, and noise and threshold values. `barely_visible` is empty for traced images
+and `edge_tails` is empty for standard ones, because those methods do not measure them.
+`round_cells` is empty at magnifications other than 20x. Silver-stain
 runs have a `stain` column (`silver`) in place of the method, noise and threshold
 values, and `barely_visible` is always 0.
 
@@ -468,11 +498,11 @@ Each image also gets a folder, `<output-root>/<image-stem>/`, containing:
 | File | Contents |
 |---|---|
 | `original.png` | The input as an 8-bit grayscale PNG (color for silver stain), unannotated |
-| `overlay.png` | Colored instances, numbered head markers, and the counts with a color key |
+| `overlay.png` | Colored instances, numbered head markers, round cells in white, and the counts with a color key |
 | `sperm_mask.png` | Binary union of the accepted sperm masses |
 | `instance_labels.png` | 16-bit instance id map (0 = background) |
 | `candidate_pixels.png` | Raw ridge ∪ dark-blob mask before shape filtering (debug) |
-| `instances.json` | Summary, plus per-instance geometry and head-candidate diagnostics |
+| `instances.json` | Summary, per-instance geometry and head-candidate diagnostics, and each round cell's center and radius |
 | `crops/NNN_<kind>.png` | One padded crop per instance |
 
 ## Tests
@@ -526,6 +556,8 @@ The tests use synthetic phase-contrast-like images. They cover:
 
 ## Known limitations
 
+- **Round cells** are a first version. About a third are missed, grainy cells are not
+  counted at all, and the counter is unchecked on weak-halo images. See "Round cells".
 - **Sperm cut off by the image border** are missed when less than about
   100 px of tail is visible. One head on the bottom edge whose tail runs
   through another sperm is also suppressed by the faint-neck rule.
@@ -655,11 +687,9 @@ algorithm is re-tuned against the reference counts.
 
 ## Next steps
 
-1. **Non-sperm cells.** Develop a similar deterministic strategy to detect
-   and count non-sperm cells (round cells, germ cells, and so on). The main
-   task is separating them from debris. The rejected dark-blob and
-   round-outline components from the current pipeline (`candidate_pixels.png`
-   and the head-candidate diagnostics) are a natural starting point.
+1. **Non-sperm cells.** Smooth round cells are counted (see "Round cells"). Still to do:
+   miss fewer of them, decide whether small round bodies count, and count irregular
+   grainy cells, which first needs a rule for telling them from debris.
 2. **Validation set.** Collect more lab images with manual sperm counts and
    measure count error before further tuning.
 3. **Expert counts for the silver-stain images (to do).** The user plans to get

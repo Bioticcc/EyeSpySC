@@ -20,6 +20,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .sperm_count import (
+    CELL_COLOR,
     HEAD_COLOR,
     HEADLESS_COLOR,
     REFERENCE_MAGNIFICATION,
@@ -32,6 +33,7 @@ from .sperm_count import (
     build_masks,
     count_totals,
     crossing_number,
+    draw_round_cells,
     local_straightness,
     order_branch,
     path_length,
@@ -576,6 +578,7 @@ def analyze_auto(gray: NDArray[np.uint8], settings: Settings | None = None) -> d
 def render_traced_overlay(image: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:
     """The image with every counted tail in its own color and every head numbered."""
     out = as_rgb(image).copy()
+    draw_round_cells(out, result.get("round_cells"), 2)
     traced = [inst for inst in result["instances"] if inst.kind != "tailless"]
     for index, (inst, path) in enumerate(zip(traced, result["tail_paths"], strict=True)):
         color = {"headless": HEADLESS_COLOR, "edge": EDGE_COLOR}.get(
@@ -607,6 +610,8 @@ def render_traced_overlay(image: NDArray[Any], result: dict[str, Any]) -> NDArra
         (f"Head-less: {counts['headless']}", HEADLESS_COLOR),
         (f"Leaves the frame, not counted: {result['edge_tails']}", EDGE_COLOR),
     ]
+    if result.get("round_cells") is not None:
+        key.append((f"Round cells (not sperm): {len(result['round_cells'])}", CELL_COLOR))
     # The key goes under the image, so it hides nothing.
     panel = np.full((34 * ((len(key) + 2) // 3) + 12, out.shape[1], 3), 24, dtype=np.uint8)
     for i, (text, swatch) in enumerate(key):

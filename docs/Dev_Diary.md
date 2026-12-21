@@ -421,3 +421,43 @@ A larger `ridge_low_k` of 4.37 did better only on the 30 tuning images, so it wa
 New regression baseline: `outputs/runFull_2026-12-09/`.
 
 **Open.** The TS false objects (about as many as real ones) are a debris and cell problem, not a threshold one.
+
+## 2026-12-09: Counting smooth round cells
+
+The first non-sperm cell counter, `cell_count.py`. The user chose to count **smooth round
+cells only** for now and to leave irregular grainy clumps out.
+
+**Reference.** A lab member clicked every cell in the 89 CD1 images (1,931 clicks, all
+types). The clicks in 24 of those images (3 per slide group) were sorted by eye into round
+(129), grainy (252), and unclear (114). Images from CaputS1, CaputS2, TS1 and TS2 were used
+for tuning; CaputS3, CaputS4, TS3 and TS4 were held out. Splitting by slide keeps pictures of
+one slide out of both halves. A found cell on a round click counts as right, on a grainy
+click or on nothing as wrong, and on an unclear click as neither.
+
+**Candidates.** Circles on the edges (Hough gradient) reach 121 of 129 round cells and only
+a third of grainy clumps. Dark-blob outlines reach almost every clump, so circles were used.
+
+**Checks.** The thresholds were chosen by a grid search on the tuning half (F1 0.67), then
+checked on the holdout half (F1 0.64; 62 cells found against 56 round clicks, 1.2 cells per
+image apart). Extra rules on body shape and nearby sperm heads did better on the tuning
+half but worse on the holdout half (0.57), so they were left out.
+
+**Findings.**
+- Most small round bodies (8–12 px radius) were not clicked, while larger ones mostly were.
+  The 12 px minimum follows that. Whether these count is a question for the lab.
+- Some found cells are clear round cells with no click near them, so the wrong-detection
+  rate above is an overestimate.
+- About a third of round cells are missed: very light ones with a bright ring, very large
+  faint ones, and ones half covered by debris.
+- On the weak-halo images the counter marks real round cells but misses faint ones.
+
+**Sperm.** Using cells against sperm did not help. On the 15 CD1 hand-count images, dropping
+heads inside a round cell removed 2 of 86 extra TS heads; dropping heads inside any large
+round object removed at most 4. Earlier, 18 extra TS heads were within 30 px of a clicked
+cell, but most of them sit beside cells, not on them. Sperm counts are unchanged: the
+regression run matches `outputs/runFull_2026-12-09/` on all 189 images.
+
+**Output.** A `round_cells` column, white circles on both overlays, the cells in
+`instances.json`, and a row in the app's panel and batch table. Study files, labels and
+scripts are in `outputs/cells_2026-12-09/`.
+

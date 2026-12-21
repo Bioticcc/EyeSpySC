@@ -117,3 +117,14 @@ test("barely visible covers only the images that measured it", () => {
   assert.equal(row([standard, traced])?.total, 3);
   assert.equal(row([traced]), undefined);
 });
+
+test("round cells: a batch row when measured, and white rings in the grayscale keys only", () => {
+  const counted = { total_sperm: 5, intact: 4, tailless: 0, headless: 1, total_heads: 4, total_tails: 5, barely_visible: 0, overlap_clusters: 0 };
+  const cells = countTable([{ ...counted, round_cells: 3 }, { ...counted, round_cells: null }]).find(({ key }) => key === "round_cells");
+  assert.deepEqual(cells && [cells.label, cells.stats.images, cells.stats.total], ["Round cells", 1, 3]);
+  assert.ok(!countTable([counted]).some(({ key }) => key === "round_cells"));
+  const isCell = ({ constant }: { constant: string }) => constant === "CELL_COLOR";
+  assert.ok(colorKeyFor("grayscale").some(isCell));
+  assert.ok(colorKeyFor("grayscale", "traced").some(isCell));
+  assert.ok(!colorKeyFor("silver").some(isCell));
+});

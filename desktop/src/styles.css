@@ -493,6 +493,11 @@
   border-radius: 50%;
 }
 
+/* A white ring (round cells) shown as it looks on the image. */
+.swatch.on-gray {
+  background: rgb(139 139 139);
+}
+
 .saved-note {
   margin: 0 0 0.6rem;
   color: var(--muted);

@@ -16,6 +16,8 @@ export type ImageSummary = {
   method?: "standard" | "traced";
   /** Tail tracing only: head-less tails that leave the frame. Not in the total. */
   edge_tails?: number | null;
+  /** Grayscale at 20x: smooth round non-sperm cells. Null or absent if not measured. */
+  round_cells?: number | null;
 };
 
 /** Tail tracing on the grayscale page, matching `eyespysc --method`. */
@@ -65,7 +67,15 @@ export const STAINS: Record<Stain, StainInfo> = {
   },
 };
 
-type CountKey = "total_sperm" | "intact" | "tailless" | "headless" | "total_heads" | "total_tails" | "barely_visible";
+type CountKey =
+  | "total_sperm"
+  | "intact"
+  | "tailless"
+  | "headless"
+  | "total_heads"
+  | "total_tails"
+  | "barely_visible"
+  | "round_cells";
 
 export const COUNT_ROWS: { key: CountKey; label: string }[] = [
   { key: "total_sperm", label: "Total sperm" },
@@ -75,16 +85,25 @@ export const COUNT_ROWS: { key: CountKey; label: string }[] = [
   { key: "total_heads", label: "Total heads" },
   { key: "total_tails", label: "Total tails" },
   { key: "barely_visible", label: "Barely visible" },
+  { key: "round_cells", label: "Round cells" },
 ];
 
-/** The overlay's colors. A test keeps them equal to the ones in sperm_count.py. */
-export const COLOR_KEY: { label: string; constant: string; rgb: [number, number, number]; ring?: boolean }[] = [
+/** The overlay's colors. A test keeps them equal to the ones in sperm_count.py.
+ * onGray: drawn on a gray dot, because the color (white) would vanish on the panel. */
+export const COLOR_KEY: {
+  label: string;
+  constant: string;
+  rgb: [number, number, number];
+  ring?: boolean;
+  onGray?: boolean;
+}[] = [
   { label: "Intact", constant: "INTACT_COLOR", rgb: [0, 220, 90] },
   { label: "Tail-less", constant: "TAILLESS_COLOR", rgb: [230, 70, 230], ring: true },
   { label: "Head-less", constant: "HEADLESS_COLOR", rgb: [0, 170, 255] },
   { label: "Barely visible", constant: "BARELY_VISIBLE_COLOR", rgb: [240, 220, 60] },
   { label: "Overlap cluster", constant: "CLUSTER_COLOR", rgb: [255, 140, 0] },
   { label: "Head on a tail", constant: "HEAD_COLOR", rgb: [255, 40, 40], ring: true },
+  { label: "Round cell, not sperm", constant: "CELL_COLOR", rgb: [255, 255, 255], ring: true, onGray: true },
 ];
 
 export type BatchStats = {
@@ -109,14 +128,17 @@ export function batchStats(counts: number[]): BatchStats | null {
 /** Tail tracing draws its overlay differently. These colors are in tail_tracing.py. */
 const TRACED_KEY: typeof COLOR_KEY = [
   { label: "Intact (each its own color)", constant: "TAIL_COLORS", rgb: [0, 220, 90] },
-  ...COLOR_KEY.filter(({ constant }) => ["TAILLESS_COLOR", "HEADLESS_COLOR", "HEAD_COLOR"].includes(constant)),
+  ...COLOR_KEY.filter(({ constant }) =>
+    ["TAILLESS_COLOR", "HEADLESS_COLOR", "HEAD_COLOR", "CELL_COLOR"].includes(constant),
+  ),
   { label: "Leaves the frame, not counted", constant: "EDGE_COLOR", rgb: [150, 150, 150] },
 ];
 
-/** The overlay's color key for one image. */
+/** The overlay's color key for one image. Only the grayscale pipeline finds round cells. */
 export function colorKeyFor(stain: Stain, method?: ImageSummary["method"]) {
   if (method === "traced") return TRACED_KEY;
-  return COLOR_KEY.filter(({ constant }) => STAINS[stain].barelyVisible || constant !== "BARELY_VISIBLE_COLOR");
+  const grayscaleOnly = ["BARELY_VISIBLE_COLOR", "CELL_COLOR"];
+  return COLOR_KEY.filter(({ constant }) => STAINS[stain].barelyVisible || !grayscaleOnly.includes(constant));
 }
 
 /** Batch stats for every count the pipeline reports, in display order. */

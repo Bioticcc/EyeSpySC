@@ -34,6 +34,7 @@ from numpy.typing import NDArray
 from PIL import Image, UnidentifiedImageError
 
 from . import __version__
+from .cell_count import RoundCell, find_round_cells
 from .scp_helpers import (
     prune_skeleton_endpoints,
     remove_small_components,
@@ -60,6 +61,8 @@ HEADLESS_COLOR = (0, 170, 255)
 TAILLESS_COLOR = (230, 70, 230)
 BARELY_VISIBLE_COLOR = (240, 220, 60)
 HEAD_COLOR = (255, 40, 40)
+# Smooth round non-sperm cells (cell_count.py): outlined, in a color no sperm type uses.
+CELL_COLOR = (255, 255, 255)
 
 STAINS = ("grayscale", "silver")
 METHODS = ("auto", "standard", "traced")
@@ -72,6 +75,7 @@ COUNT_COLUMNS = (
     "total_heads",
     "total_tails",
     "barely_visible",
+    "round_cells",
 )
 
 
@@ -1313,6 +1317,10 @@ def draw_count_key(out: NDArray[Any], result: dict[str, Any], scale: float = 1.0
     ]
     if result.get("stain") == "silver":
         lines = [line for line in lines if not line[0].startswith("Barely visible")]
+    if result.get("round_cells") is not None:
+        lines.append(
+            (f"Round cells (not sperm): {len(result['round_cells'])}", CELL_COLOR, CELL_COLOR)
+        )
 
     def px(value: float) -> int:
         return int(round(value * scale))
@@ -1336,6 +1344,31 @@ def as_rgb(image: NDArray[Any]) -> NDArray[Any]:
     if image.ndim == 3:
         return image
     return cast(NDArray[Any], cv2.cvtColor(image, cv2.COLOR_GRAY2RGB))
+
+
+def draw_round_cells(out: NDArray[Any], cells: list[RoundCell] | None, thickness: int) -> None:
+    """Outline each round cell. Drawn before the head markers, which stay on top."""
+    for cell in cells or []:
+        center = (int(round(cell.x)), int(round(cell.y)))
+        cv2.circle(out, center, int(round(cell.radius)) + 2, CELL_COLOR, thickness, cv2.LINE_AA)
+
+
+def add_round_cells(gray: NDArray[Any], result: dict[str, Any]) -> None:
+    """Find smooth round non-sperm cells (result["round_cells"]); None if not measured.
+
+    Cells are tuned for 20x only. The sperm counts are left as they are.
+    """
+    if result["magnification"] != REFERENCE_MAGNIFICATION:
+        result["round_cells"] = None
+        return
+    height, width = gray.shape
+    masks = result["masks"]
+    result["round_cells"] = find_round_cells(
+        gray,
+        masks["darkness"],
+        masks["noise"],
+        scale_factor(width, height, result["magnification"]),
+    )
 
 
 def render_overlay(image: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:
@@ -1362,6 +1395,7 @@ def render_overlay(image: NDArray[Any], result: dict[str, Any]) -> NDArray[Any]:
         region = cv2.dilate(region.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         overlay[region] = 0.35 * overlay[region] + 0.65 * np.array(colors[inst.kind], np.float32)
     out = overlay.astype(np.uint8)
+    draw_round_cells(out, result.get("round_cells"), px(2))
     head_number = 0
     for inst in result["instances"]:
         x, y, _, _ = inst.bbox_xywh
@@ -1448,13 +1482,19 @@ def write_outputs(
         summary["edge_tails"] = result["edge_tails"] if traced else None
         if traced:
             summary["barely_visible"] = None
+        cells = result.get("round_cells")
+        summary["round_cells"] = None if cells is None else len(cells)
         summary["noise_sigma"] = round(result["masks"]["noise"], 3)
         summary["ridge_low"] = round(result["masks"]["ridge_low"], 3)
         summary["ridge_high"] = round(result["masks"]["ridge_high"], 3)
     if not minimal:
         with (out_dir / "instances.json").open("w") as handle:
             json.dump(
-                {"summary": summary, "instances": [asdict(i) for i in result["instances"]]},
+                {
+                    "summary": summary,
+                    "instances": [asdict(i) for i in result["instances"]],
+                    "round_cells": [asdict(c) for c in result.get("round_cells") or []],
+                },
                 handle,
                 indent=2,
             )
@@ -1483,7 +1523,7 @@ def batch_stats_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     stats = []
     for column in COUNT_COLUMNS:
-        values = [row[column] for row in rows if row[column] is not None]
+        values = [row[column] for row in rows if row.get(column) is not None]
         if not values:
             continue
         stats.append(
@@ -1714,6 +1754,7 @@ def main() -> None:
             if args.magnification_from_filename:
                 magnification = magnification_from_name(image_path.name) or magnification
             result = analyze(image, settings_for_magnification(magnification))
+            add_round_cells(image, result)
         summary = write_outputs(image_path, image, result, out_dir, minimal=args.minimal)
         rows.append(summary)
         if args.json_progress:
@@ -1733,6 +1774,8 @@ def main() -> None:
                 extra = f"; {summary['edge_tails']} tails leave the frame; tail tracing"
             elif not silver:
                 extra = f"; {summary['barely_visible']} barely visible; standard method"
+            if summary.get("round_cells") is not None:
+                extra += f"; {summary['round_cells']} round cells"
             print(
                 f"{name}: {summary['total_sperm']} sperm "
                 f"({summary['intact']} intact, {summary['tailless']} tail-less, "
